@@ -26,7 +26,9 @@ pub struct Snapshot {
     pub error: Option<String>,
 }
 
-pub fn worker() -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
+pub fn worker(
+    notify: impl Fn() + Send + 'static,
+) -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
     let (tx, rx) = mpsc::channel();
     let (snap_tx, snap_rx) = mpsc::sync_channel(1);
     thread::Builder::new()
@@ -38,7 +40,13 @@ pub fn worker() -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
             let mut snapshot = Snapshot::default();
             let mut volume = 0.7;
             loop {
-                match rx.recv_timeout(Duration::from_millis(100)) {
+                // Sleep until a command when idle.
+                let command = if snapshot.playing {
+                    rx.recv_timeout(Duration::from_millis(100))
+                } else {
+                    rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+                };
+                match command {
                     Ok(Command::Play { id, path, position }) => {
                         player.take();
                         snapshot = Snapshot {
@@ -76,6 +84,7 @@ pub fn worker() -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
                             Ok(())
                         })();
                         if let Err(e) = result {
+                            output.take();
                             snapshot.failed = true;
                             snapshot.error = Some(format!("Cannot play {}: {e}", path.display()));
                         }
@@ -100,6 +109,7 @@ pub fn worker() -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
                     }
                     Ok(Command::Stop(id)) => {
                         player.take();
+                        output.take();
                         snapshot.id = id;
                         snapshot.playing = false;
                         snapshot.ended = false;
@@ -126,14 +136,12 @@ pub fn worker() -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
                     snapshot.ended = p.empty();
                     snapshot.playing = !snapshot.ended && !p.is_paused();
                 }
-                // Keep the latest state bounded; end/error flags persist until delivered.
-                match snap_tx.try_send(snapshot.clone()) {
-                    Ok(()) => {
-                        snapshot.error = None;
-                    }
-                    Err(mpsc::TrySendError::Full(_)) => (),
-                    Err(mpsc::TrySendError::Disconnected(_)) => break,
+                // Only the control thread waits for the UI; audio keeps playing.
+                if snap_tx.send(snapshot.clone()).is_err() {
+                    break;
                 }
+                snapshot.error = None;
+                notify();
             }
         })
         .expect("start audio worker");

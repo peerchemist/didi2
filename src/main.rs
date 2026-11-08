@@ -8,13 +8,13 @@ mod playlist;
 mod settings;
 
 use library::{Action, Location};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
     path::PathBuf,
     rc::Rc,
     sync::{Arc, mpsc},
-    time::{Duration, SystemTime},
+    time::SystemTime,
 };
 
 slint::include_modules!();
@@ -84,7 +84,7 @@ impl App {
             .tracks
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.name.to_lowercase().contains(&self.filter))
+            .filter(|(_, t)| self.filter.is_empty() || t.name.to_lowercase().contains(&self.filter))
             .map(|(i, _)| i)
             .collect();
         if !self.sort.is_empty() {
@@ -141,6 +141,20 @@ impl App {
             selected.map_or(if self.visible.is_empty() { -1 } else { 0 }, |i| i as i32),
         );
         self.summary(ui);
+    }
+
+    fn playing_rows(&self, ui: &AppWindow) {
+        let rows = ui.get_tracks();
+        for (row, &index) in self.visible.iter().enumerate() {
+            let playing =
+                self.loaded && self.settings.track.as_ref() == Some(&self.tracks[index].path);
+            if let Some(mut data) = rows.row_data(row)
+                && data.playing != playing
+            {
+                data.playing = playing;
+                rows.set_row_data(row, data);
+            }
+        }
     }
 
     fn summary(&self, ui: &AppWindow) {
@@ -214,8 +228,10 @@ impl App {
         if !Arc::ptr_eq(&self.tracks, &listing.tracks) {
             self.visible.clear();
             self.tracks = listing.tracks;
+            self.rows(ui);
+        } else {
+            self.summary(ui);
         }
-        self.rows(ui);
         if let Some(error) = listing.error {
             ui.set_status(error.into());
         }
@@ -333,7 +349,7 @@ impl App {
                 position,
             })
             .ok();
-        self.rows(ui);
+        self.playing_rows(ui);
         ui.set_status("Opening audio…".into());
     }
 
@@ -348,11 +364,7 @@ impl App {
             self.queue_index = next;
             self.start(ui, 0.0);
         } else if automatic {
-            self.loaded = false;
-            self.settings.position = 0.0;
-            ui.set_playing(false);
-            ui.set_can_seek(false);
-            self.rows(ui);
+            self.transport(ui, "stop");
         }
     }
 
@@ -374,7 +386,8 @@ impl App {
                 ui.set_can_seek(false);
                 ui.set_progress(0.0);
                 ui.set_elapsed(clock(0.0).into());
-                self.rows(ui);
+                self.playing_rows(ui);
+                self.summary(ui);
             }
             "next" => {
                 if self.order.is_empty() {
@@ -506,19 +519,21 @@ impl App {
         if snapshot.id != self.playback_id || !self.loaded {
             return;
         }
+        ui.set_elapsed(clock(snapshot.position).into());
+        if self.duration != snapshot.duration {
+            ui.set_duration(
+                if snapshot.duration > 0.0 {
+                    clock(snapshot.duration)
+                } else {
+                    "—".into()
+                }
+                .into(),
+            );
+        }
         self.settings.position = snapshot.position;
         self.duration = snapshot.duration;
         ui.set_playing(snapshot.playing);
         ui.set_can_seek(snapshot.duration > 0.0);
-        ui.set_elapsed(clock(snapshot.position).into());
-        ui.set_duration(
-            if snapshot.duration > 0.0 {
-                clock(snapshot.duration)
-            } else {
-                "—".into()
-            }
-            .into(),
-        );
         // The macOS software backend presents a fresh full-window buffer per redraw.
         // Four progress updates per second keep the seek bar smooth without repainting
         // on every audio snapshot. Transport and end-of-track handling still use each snapshot.
@@ -532,7 +547,7 @@ impl App {
         if let Some(error) = snapshot.error {
             if snapshot.failed {
                 self.loaded = false;
-                self.rows(ui);
+                self.playing_rows(ui);
                 ui.set_can_seek(false);
             }
             ui.set_status(error.into());
@@ -641,9 +656,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|path| path.is_file())
         .map(|path| Location::Playlist(path.clone()))
         .unwrap_or_else(|| Location::Directory(settings.directory.clone()));
-    let (browser, listings) =
-        library::worker(settings::config_directory().map(|directory| directory.join("playlists")));
-    let (audio, snapshots) = audio::worker();
+    let weak = ui.as_weak();
+    let notify = move || {
+        let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_process_events());
+    };
+    let (browser, listings) = library::worker(
+        settings::config_directory().map(|directory| directory.join("playlists")),
+        notify.clone(),
+    );
+    let (audio, snapshots) = audio::worker(notify.clone());
     audio.send(audio::Command::Volume(settings.volume))?;
     let app = Rc::new(RefCell::new(App {
         settings,
@@ -672,7 +693,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     macro_rules! bind {
         ($method:ident, |$state:ident, $window:ident $(, $arg:ident)*| $body:block) => {{
             let state = app.clone(); let weak = ui.as_weak();
-            ui.$method(move |$($arg),*| { if let Some($window) = weak.upgrade() { let mut $state = state.borrow_mut(); $body } });
+            ui.$method(move |$($arg),*| { if let Some($window) = weak.upgrade() {
+                let mut $state = state.borrow_mut();
+                $body
+                drop($state);
+                $window.invoke_process_events();
+            } });
         }};
     }
     bind!(on_transport, |state, window, command| {
@@ -764,59 +790,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .request(&ui, Action::Navigate(Location::Directory(directory)));
     }
     app.borrow_mut().request(&ui, Action::Navigate(initial));
-    let timer = slint::Timer::default();
     let weak = ui.as_weak();
-    let timer_app = app.clone();
+    let event_app = app.clone();
     let autoplay = RefCell::new(autoplay);
     let system_controls = RefCell::new(None);
-    timer.start(
-        slint::TimerMode::Repeated,
-        Duration::from_millis(100),
-        move || {
-            let Some(ui) = weak.upgrade() else {
-                return;
+    ui.on_process_events(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        // The native media API needs the window's running event loop on macOS.
+        let mut controls = system_controls.borrow_mut();
+        let controls = controls.get_or_insert_with(|| media::Controls::new(notify.clone()));
+        let mut state = event_app.borrow_mut();
+        for _ in 0..32 {
+            let Some(command) = controls.next_command() else {
+                break;
             };
-            // The native media API needs the window's running event loop on macOS.
-            let mut controls = system_controls.borrow_mut();
-            let controls = controls.get_or_insert_with(media::Controls::new);
-            let mut state = timer_app.borrow_mut();
-            for _ in 0..32 {
-                let Some(command) = controls.next_command() else {
-                    break;
-                };
-                state.media_command(&ui, command);
+            state.media_command(&ui, command);
+        }
+        while let Ok(listing) = listings.try_recv() {
+            state.accept_listing(&ui, listing);
+            if !ui.get_loading()
+                && let Some(path) = autoplay.borrow_mut().take()
+                && let Some(index) = state
+                    .visible
+                    .iter()
+                    .position(|&i| state.tracks[i].path == path)
+            {
+                state.start_selection(&ui, index as i32);
             }
-            while let Ok(listing) = listings.try_recv() {
-                state.accept_listing(&ui, listing);
-                if !ui.get_loading()
-                    && let Some(path) = autoplay.borrow_mut().take()
-                    && let Some(index) = state
-                        .visible
-                        .iter()
-                        .position(|&i| state.tracks[i].path == path)
-                {
-                    state.start_selection(&ui, index as i32);
-                }
-            }
-            while let Ok(snapshot) = snapshots.try_recv() {
-                state.snapshot(&ui, snapshot);
-            }
-            controls.publish(media::State {
-                track: state.settings.track.as_deref(),
-                playback: if !state.loaded {
-                    media::Playback::Stopped
-                } else if ui.get_playing() {
-                    media::Playback::Playing
-                } else {
-                    media::Playback::Paused
-                },
-                position: state.settings.position,
-                duration: state.duration,
-                volume: state.settings.volume as f64,
-                shuffle: state.settings.shuffle,
-            });
-        },
-    );
+        }
+        while let Ok(snapshot) = snapshots.try_recv() {
+            state.snapshot(&ui, snapshot);
+        }
+        controls.publish(media::State {
+            track: state.settings.track.as_deref(),
+            playback: if !state.loaded {
+                media::Playback::Stopped
+            } else if ui.get_playing() {
+                media::Playback::Playing
+            } else {
+                media::Playback::Paused
+            },
+            position: state.settings.position,
+            duration: state.duration,
+            volume: state.settings.volume as f64,
+            shuffle: state.settings.shuffle,
+        });
+    });
     ui.run()?;
     if !no_session && let Err(error) = app.borrow().settings.save() {
         eprintln!("Could not save session: {error}");

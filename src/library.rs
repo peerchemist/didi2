@@ -297,6 +297,7 @@ impl Browser {
 
 pub fn worker(
     playlist_directory: Option<PathBuf>,
+    notify: impl Fn() + Send + 'static,
 ) -> (mpsc::Sender<(u64, Action)>, mpsc::Receiver<Listing>) {
     let (tx, rx) = mpsc::channel();
     let (result_tx, result_rx) = mpsc::sync_channel(1);
@@ -324,6 +325,7 @@ pub fn worker(
                 {
                     break;
                 }
+                notify();
             }
         })
         .expect("start directory reader");

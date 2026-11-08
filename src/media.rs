@@ -67,7 +67,7 @@ mod platform {
     }
 
     impl Controls {
-        pub fn new() -> Self {
+        pub fn new(notify: impl Fn() + Send + 'static) -> Self {
             let (sender, events) = mpsc::sync_channel(32);
             let name = format!("didi2.instance{}", std::process::id());
             let controls = (|| {
@@ -100,7 +100,9 @@ mod platform {
                         _ => return,
                     };
                     // OS callbacks must never block the native event loop.
-                    let _ = sender.try_send(command);
+                    if sender.try_send(command).is_ok() {
+                        notify();
+                    }
                 })?;
                 Ok::<_, souvlaki::Error>(controls)
             })()
@@ -204,7 +206,7 @@ mod platform {
     use super::*;
     pub struct Controls;
     impl Controls {
-        pub fn new() -> Self {
+        pub fn new(_notify: impl Fn() + Send + 'static) -> Self {
             Self
         }
         pub fn next_command(&mut self) -> Option<Command> {

@@ -260,6 +260,7 @@ export component AppWindow inherits Window {
     callback seek(float);
     callback volume-changed(float);
     callback theme-changed;
+    callback process-events;
     changed playlist-dialog-visible => {
         if playlist-dialog-visible { playlist-name-edit.focus(); }
         else { keys.focus(); }
