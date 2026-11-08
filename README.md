@@ -55,3 +55,20 @@ If the desktop media service is unavailable, local playback continues. To build 
 ```sh
 cargo run --release --no-default-features -- ~/Music
 ```
+
+## Desktop appearance
+
+Didi2 selects a compact macOS appearance on macOS, an Adwaita-inspired appearance in GNOME, and a Breeze-inspired appearance in KDE Plasma. Linux detection uses `XDG_CURRENT_DESKTOP`, falling back to session variables. Other desktops use the classic layout. The Linux styles are drawn by Slint and do not require GTK or Qt.
+
+New configurations follow the system light/dark preference. The sun button selects and saves a manual light/dark preference; existing saved preferences are preserved. Use `--color-scheme=system` to return to following the system.
+
+You can preview or override the desktop style on any platform:
+
+```sh
+cargo run --release -- --style=macos ~/Music
+cargo run --release -- --style=adwaita --color-scheme=dark ~/Music
+cargo run --release -- --style=breeze --color-scheme=light ~/Music
+cargo run --release -- --style=classic ~/Music
+```
+
+Styles adapt the palette, sidebar, row spacing, selection shapes, toolbar buttons, sliders and now-playing panel. They retain the compact directory-player layout and software renderer. Adwaita/Breeze appearances use their standard palettes; custom GTK or Plasma theme files are not imported.

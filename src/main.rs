@@ -1,3 +1,4 @@
+mod appearance;
 mod audio;
 mod library;
 mod media;
@@ -458,16 +459,24 @@ impl App {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut no_session = false;
+    let mut requested_style = None;
+    let mut requested_colors = None;
     let mut location = None;
     for arg in std::env::args_os().skip(1) {
         match arg.to_str() {
             Some("--help" | "-h") => {
                 println!(
-                    "Didi2 [FOLDER | AUDIO_FILE] [--no-session]\n\nA compact directory music player. Passing an audio file starts playback.\n--no-session ignores saved state and does not write settings."
+                    "Didi2 [FOLDER | AUDIO_FILE] [--no-session] [--style=STYLE] [--color-scheme=SCHEME]\n\nA compact directory music player. Passing an audio file starts playback.\n--no-session ignores saved state and does not write settings.\nStyles: auto, macos, adwaita, breeze, classic.\nColor schemes: system, light, dark."
                 );
                 return Ok(());
             }
             Some("--no-session") => no_session = true,
+            Some(value) if value.starts_with("--style=") => {
+                requested_style = value.strip_prefix("--style=").map(str::to_owned);
+            }
+            Some(value) if value.starts_with("--color-scheme=") => {
+                requested_colors = value.strip_prefix("--color-scheme=").map(str::to_owned);
+            }
             Some(value) if value.starts_with('-') => {
                 return Err(format!("Unknown option: {value}").into());
             }
@@ -483,6 +492,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         settings::Settings::load()
     };
+    let desktop_style = appearance::detect(requested_style.as_deref())?;
+    if let Some(requested) = requested_colors.as_deref() {
+        settings.dark = appearance::color_scheme(requested)?;
+    }
     let mut autoplay = None;
     if location.is_none()
         && let Some(parent) = settings.track.as_ref().and_then(|p| p.parent())
@@ -506,12 +519,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !settings.directory.is_dir() {
         settings.directory = settings::music_directory();
     }
+    let window_theme = appearance::window_theme(settings.dark);
     slint::BackendSelector::new()
+        .with_winit_window_attributes_hook(move |attributes| attributes.with_theme(window_theme))
         .backend_name("winit".into())
         .renderer_name("software".into())
         .select()?;
     let ui = AppWindow::new()?;
-    ui.global::<Palette>().set_dark(settings.dark);
+    ui.global::<Palette>().set_desktop(desktop_style);
+    if let Some(dark) = settings.dark {
+        ui.global::<Palette>().set_follow_system(false);
+        ui.global::<Palette>().set_manual_dark(dark);
+    }
     ui.set_volume(settings.volume);
     ui.set_shuffle(settings.shuffle);
     ui.set_repeat(settings.repeat);
@@ -621,8 +640,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.audio.send(audio::Command::Volume(volume)).ok();
     });
     bind!(on_theme_changed, |state, window| {
-        state.settings.dark = !state.settings.dark;
-        window.global::<Palette>().set_dark(state.settings.dark);
+        let palette = window.global::<Palette>();
+        let dark = !palette.get_dark();
+        state.settings.dark = Some(dark);
+        palette.set_follow_system(false);
+        palette.set_manual_dark(dark);
+        appearance::sync_window(window.window(), Some(dark));
     });
     let initial = app.borrow().settings.directory.clone();
     app.borrow_mut()

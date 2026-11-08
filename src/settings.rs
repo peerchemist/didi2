@@ -8,7 +8,7 @@ pub struct Settings {
     pub track: Option<PathBuf>,
     pub position: f64,
     pub volume: f32,
-    pub dark: bool,
+    pub dark: Option<bool>,
     pub shuffle: bool,
     pub repeat: bool,
 }
@@ -27,7 +27,7 @@ impl Default for Settings {
             track: None,
             position: 0.0,
             volume: 0.7,
-            dark: false,
+            dark: None,
             shuffle: false,
             repeat: false,
         }
