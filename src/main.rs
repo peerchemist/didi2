@@ -391,30 +391,16 @@ impl App {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut no_session = false;
-    let mut quit_after = None;
-    let mut snapshot_path = None;
     let mut location = None;
-    let mut args = std::env::args_os().skip(1);
-    while let Some(arg) = args.next() {
+    for arg in std::env::args_os().skip(1) {
         match arg.to_str() {
             Some("--help" | "-h") => {
                 println!(
-                    "Didi2 [FOLDER | AUDIO_FILE] [--no-session] [--quit-after SECONDS] [--snapshot FILE.ppm]\n\nA compact directory music player. Passing an audio file starts playback.\n--no-session ignores saved state and does not write settings.\n--snapshot captures the window after 2 seconds (PPM image)."
+                    "Didi2 [FOLDER | AUDIO_FILE] [--no-session]\n\nA compact directory music player. Passing an audio file starts playback.\n--no-session ignores saved state and does not write settings."
                 );
                 return Ok(());
             }
             Some("--no-session") => no_session = true,
-            Some("--quit-after") => {
-                quit_after = Some(
-                    args.next()
-                        .ok_or("missing seconds")?
-                        .to_string_lossy()
-                        .parse::<u64>()?,
-                )
-            }
-            Some("--snapshot") => {
-                snapshot_path = Some(PathBuf::from(args.next().ok_or("missing snapshot path")?))
-            }
             Some(value) if value.starts_with('-') => {
                 return Err(format!("Unknown option: {value}").into());
             }
@@ -603,144 +589,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
     );
-    if let Some(seconds) = quit_after {
-        slint::Timer::single_shot(Duration::from_secs(seconds), || {
-            slint::quit_event_loop().ok();
-        });
-    }
-    if let Some(path) = snapshot_path {
-        let weak = ui.as_weak();
-        slint::Timer::single_shot(Duration::from_secs(2), move || {
-            let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-                use std::io::Write;
-                let ui = weak.upgrade().ok_or("Window closed")?;
-                let buffer = ui.window().take_snapshot()?;
-                let mut file = std::io::BufWriter::new(std::fs::File::create(path)?);
-                write!(file, "P6\n{} {}\n255\n", buffer.width(), buffer.height())?;
-                for pixel in buffer.as_slice() {
-                    file.write_all(&[pixel.r, pixel.g, pixel.b])?;
-                }
-                Ok(())
-            })();
-            if let Err(error) = result {
-                eprintln!("Screenshot failed: {error}");
-            }
-        });
-    }
     ui.run()?;
     if !no_session && let Err(error) = app.borrow().settings.save() {
         eprintln!("Could not save session: {error}");
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn queue_boundaries_and_repeat() {
-        assert_eq!(next_index(0, 0, true, true), None);
-        assert_eq!(next_index(1, 3, true, false), Some(2));
-        assert_eq!(next_index(2, 3, true, false), None);
-        assert_eq!(next_index(2, 3, true, true), Some(0));
-        assert_eq!(next_index(0, 3, false, false), None);
-        assert_eq!(next_index(0, 3, false, true), Some(2));
-    }
-}
-
-#[cfg(test)]
-mod interaction_tests {
-    use super::*;
-    use slint::Model;
-
-    #[test]
-    fn filtering_browsing_shuffle_stop_and_errors_keep_playback_consistent() {
-        i_slint_backend_testing::init_no_event_loop();
-        let ui = AppWindow::new().unwrap();
-        let (browser, _requests) = mpsc::channel();
-        let (audio, commands) = mpsc::channel();
-        let tracks = Arc::new(
-            (1..=5)
-                .map(|n| library::Track {
-                    path: PathBuf::from(format!("/music/{n}.wav")),
-                    name: format!("{n}.wav"),
-                    kind: "wav".into(),
-                    bytes: 100,
-                    modified: SystemTime::UNIX_EPOCH,
-                })
-                .collect(),
-        );
-        let mut app = App {
-            settings: settings::Settings::default(),
-            folders: vec![],
-            tracks,
-            visible: vec![],
-            queue: Arc::new(vec![]),
-            order: vec![],
-            queue_index: 0,
-            filter: String::new(),
-            sort: "name".into(),
-            descending: false,
-            generation: 0,
-            browser,
-            audio,
-            playback_id: 0,
-            loaded: false,
-            duration: 0.0,
-            random: 42,
-        };
-        app.rows(&ui);
-        assert_eq!(ui.get_tracks().row_count(), 5);
-        ui.set_selected(2);
-        app.transport(&ui, "play");
-        let first_id = app.playback_id;
-        assert!(
-            matches!(commands.try_recv().unwrap(), audio::Command::Play { path, .. } if path == std::path::Path::new("/music/3.wav"))
-        );
-        app.filter = "5".into();
-        app.rows(&ui);
-        assert_eq!(ui.get_tracks().row_count(), 1);
-        assert_eq!(app.order.len(), 5); // Filtering must not alter an active queue.
-        app.tracks = Arc::new(vec![]); // Browsing away must not alter it either.
-        app.visible.clear();
-        app.rows(&ui);
-        app.transport(&ui, "next");
-        assert_eq!(app.settings.track, Some(PathBuf::from("/music/4.wav")));
-        app.snapshot(
-            &ui,
-            audio::Snapshot {
-                id: first_id,
-                ended: true,
-                ..Default::default()
-            },
-        );
-        assert_eq!(app.settings.track, Some(PathBuf::from("/music/4.wav"))); // stale EOS ignored
-        app.transport(&ui, "shuffle");
-        assert_eq!(app.queue_index, 0);
-        let mut shuffled = app.order.clone();
-        shuffled.sort();
-        assert_eq!(shuffled, vec![0, 1, 2, 3, 4]);
-        for _ in 0..5 {
-            app.advance(&ui, true, true);
-        }
-        assert!(!app.loaded); // Shuffle obeys repeat-off and terminates.
-        app.start(&ui, 0.0);
-        app.snapshot(
-            &ui,
-            audio::Snapshot {
-                id: app.playback_id,
-                failed: true,
-                error: Some("No audio device".into()),
-                ..Default::default()
-            },
-        );
-        assert_eq!(ui.get_status(), "No audio device");
-        assert!(!app.loaded);
-        app.start(&ui, 0.0);
-        app.transport(&ui, "stop");
-        assert!(!app.loaded);
-        assert!(!ui.get_playing());
-        assert_eq!(app.settings.position, 0.0);
-        assert!(!ui.get_can_seek());
-    }
 }

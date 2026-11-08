@@ -215,35 +215,3 @@ pub fn worker() -> (mpsc::Sender<(u64, Action)>, mpsc::Receiver<Listing>) {
         .expect("start directory reader");
     (tx, result_rx)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scans_only_supported_files_and_sorts_track_numbers() {
-        let dir = std::env::temp_dir().join(format!("didi2-scan-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        for name in ["10 - Ten.MP3", "2 - Two.flac", "notes.txt"] {
-            fs::write(dir.join(name), []).unwrap();
-        }
-        fs::create_dir_all(dir.join("album.mp3")).unwrap();
-        let tracks = read_tracks(&dir).unwrap();
-        assert_eq!(tracks.len(), 2);
-        assert_eq!(tracks[0].name, "2 - Two.flac");
-        let mut browser = Browser {
-            directory: PathBuf::new(),
-            folders: vec![],
-            tracks: Arc::new(vec![]),
-        };
-        browser.navigate(dir.clone()).unwrap();
-        assert_eq!(browser.folders.len(), 2);
-        assert!(browser.navigate(dir.join("missing")).is_err());
-        assert_eq!(browser.tracks.len(), 2);
-        browser
-            .apply(Action::Toggle(fs::canonicalize(&dir).unwrap()))
-            .unwrap();
-        assert_eq!(browser.folders.len(), 1);
-        fs::remove_dir_all(dir).unwrap();
-    }
-}

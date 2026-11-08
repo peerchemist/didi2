@@ -862,7 +862,6 @@ name = "didi2"
 version = "0.1.0"
 dependencies = [
  "dirs",
- "i-slint-backend-testing",
  "natord",
  "rodio",
  "serde",

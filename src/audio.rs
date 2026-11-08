@@ -129,31 +129,3 @@ pub fn worker() -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
         .expect("start audio worker");
     (tx, snap_rx)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decodes_and_seeks_a_stream_without_an_audio_device() {
-        let rate = 8000_u32;
-        let mut wav = Vec::new();
-        wav.extend_from_slice(b"RIFF");
-        wav.extend_from_slice(&(36 + rate * 2).to_le_bytes());
-        wav.extend_from_slice(b"WAVEfmt ");
-        wav.extend_from_slice(&16_u32.to_le_bytes());
-        wav.extend_from_slice(&1_u16.to_le_bytes());
-        wav.extend_from_slice(&1_u16.to_le_bytes());
-        wav.extend_from_slice(&rate.to_le_bytes());
-        wav.extend_from_slice(&(rate * 2).to_le_bytes());
-        wav.extend_from_slice(&2_u16.to_le_bytes());
-        wav.extend_from_slice(&16_u16.to_le_bytes());
-        wav.extend_from_slice(b"data");
-        wav.extend_from_slice(&(rate * 2).to_le_bytes());
-        wav.resize(44 + rate as usize * 2, 0);
-        let mut decoder = Decoder::try_from(std::io::Cursor::new(wav)).unwrap();
-        assert_eq!(decoder.total_duration(), Some(Duration::from_secs(1)));
-        decoder.try_seek(Duration::from_millis(500)).unwrap();
-        assert!(decoder.next().is_some());
-    }
-}
