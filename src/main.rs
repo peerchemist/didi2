@@ -368,8 +368,12 @@ impl App {
             }
             .into(),
         );
+        // The macOS software backend presents a fresh full-window buffer per redraw.
+        // Four progress updates per second keep the seek bar smooth without repainting
+        // on every audio snapshot. Transport and end-of-track handling still use each snapshot.
+        let display_position = (snapshot.position * 4.0).floor() / 4.0;
         ui.set_progress(if snapshot.duration > 0.0 {
-            (snapshot.position / snapshot.duration).clamp(0.0, 1.0) as f32
+            (display_position / snapshot.duration).clamp(0.0, 1.0) as f32
         } else {
             0.0
         });
