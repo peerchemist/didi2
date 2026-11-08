@@ -1,0 +1,308 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+
+export struct FolderRow { name: string, depth: int, expanded: bool, selected: bool }
+export struct TrackRow { name: string, size: string, kind: string, modified: string, playing: bool }
+
+export global Palette {
+    in-out property <bool> dark: false;
+    in-out property <string> hint;
+    out property <color> chrome: dark ? #252525 : #f1f1f1;
+    out property <color> paper: dark ? #1c1c1c : #ffffff;
+    out property <color> ink: dark ? #dddddd : #303030;
+    out property <color> muted: dark ? #999999 : #777777;
+    out property <color> rule: dark ? #424242 : #d5d5d5;
+    out property <color> selection: dark ? #174d62 : #d6e9f8;
+    out property <color> accent: dark ? #44c6ee : #2378ae;
+}
+
+component Icon inherits Path {
+    in property <string> name;
+    width: 17px;
+    height: 17px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: Palette.ink;
+    stroke-width: 1.4px;
+    commands: name == "play" ? "M7 4 L19 12 L7 20 Z" :
+        name == "pause" ? "M8 5 L8 19 M16 5 L16 19" :
+        name == "stop" ? "M5 5 H19 V19 H5 Z" :
+        name == "previous" ? "M5 4 V20 M19 5 L8 12 L19 19" :
+        name == "next" ? "M19 4 V20 M5 5 L16 12 L5 19" :
+        name == "up" ? "M4 15 L12 7 L20 15" :
+        name == "home" ? "M3 11 L12 3 L21 11 M6 9 V21 H18 V9 M10 21 V14 H14 V21" :
+        name == "folder" ? "M2 6 H9 L11 9 H22 V20 H2 Z" :
+        name == "refresh" ? "M20 10 A8 8 0 1 0 20 16 M20 3 V10 H13" :
+        name == "repeat" ? "M3 9 V6 H20 L16 2 M21 15 V18 H4 L8 22" :
+        name == "shuffle" ? "M3 5 H7 L17 19 H22 M18 15 L22 19 L18 23 M3 19 H7 L17 5 H22 M18 1 L22 5 L18 9" :
+        name == "sun" ? "M16 12 A4 4 0 1 1 8 12 A4 4 0 1 1 16 12 M12 0 V4 M12 20 V24 M0 12 H4 M20 12 H24 M3 3 L6 6 M18 18 L21 21 M3 21 L6 18 M18 6 L21 3" :
+        name == "volume" ? "M3 9 H7 L12 5 V19 L7 15 H3 Z M16 8 Q21 12 16 16 M19 4 Q27 12 19 20" :
+        "M9 18 V5 L20 3 V16 M9 16 C1 13 1 23 7 21 L9 18 M20 14 C12 11 12 21 18 19 L20 16";
+}
+
+component ToolButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active: false;
+    property <bool> hovered: touch.has-hover;
+    changed hovered => { Palette.hint = root.hovered ? root.label : ""; }
+    callback clicked;
+    width: 31px;
+    height: 30px;
+    background: active || touch.has-hover || focus.has-focus ? Palette.selection : transparent;
+    border-width: active || focus.has-focus ? 1px : 0px;
+    border-color: Palette.accent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Icon { x: (parent.width - self.width) / 2; y: 6px; name: root.icon; }
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { clicked => { focus.focus(); root.clicked(); } }
+}
+
+component Separator inherits Rectangle {
+    width: 1px; height: 21px; background: Palette.rule;
+}
+
+component Scrubber inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback changed(float);
+    height: 17px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(value * 100);
+    Rectangle { x: 0; y: 7px; width: parent.width; height: 3px; background: Palette.rule; }
+    Rectangle { x: 0; y: 7px; width: max(0px, min(parent.width, parent.width * root.value)); height: 3px; background: Palette.accent; }
+    Rectangle { x: max(0px, min(parent.width - 5px, (parent.width - 5px) * root.value)); y: 3px; width: 5px; height: 11px; background: root.enabled ? Palette.muted : Palette.rule; }
+    TouchArea {
+        enabled: root.enabled;
+        moved => { if self.pressed { root.changed(max(0, min(1, self.mouse-x / self.width))); } }
+        pointer-event(event) => { if event.kind == PointerEventKind.down { root.changed(max(0, min(1, self.mouse-x / self.width))); } }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Didi2 — Directory player";
+    preferred-width: 900px; preferred-height: 500px;
+    min-width: 660px; min-height: 310px;
+    background: Palette.chrome;
+    default-font-size: 12px;
+    forward-focus: keys;
+    in property <[FolderRow]> folders;
+    in property <[TrackRow]> tracks;
+    in-out property <string> directory;
+    in-out property <int> selected: -1;
+    in property <string> track-title: "Didi2 · Directory player";
+    in property <string> track-detail: "Your folders. Your music.";
+    in property <string> elapsed: "0'00";
+    in property <string> duration: "0'00";
+    in property <string> counter: "";
+    in property <string> status: "Choose a folder to get started";
+    in property <string> audio-info: "";
+    in property <float> progress: 0;
+    in property <float> volume: 0.7;
+    in property <bool> can-seek: false;
+    in property <bool> playing: false;
+    in property <bool> shuffle: false;
+    in property <bool> repeat: false;
+    in property <bool> loading: false;
+    in-out property <bool> help-visible: false;
+    property <length> sidebar-width: 214px;
+    callback transport(string);
+    callback navigate(string);
+    callback folder-selected(int);
+    callback folder-toggled(int);
+    callback track-activated(int);
+    callback filter-changed(string);
+    callback sort-by(string);
+    callback seek(float);
+    callback volume-changed(float);
+    callback theme-changed;
+    function reveal-selection() {
+        if root.selected * 23px + file-list.content-y < 0px { file-list.content-y = -root.selected * 23px; }
+        if (root.selected + 1) * 23px + file-list.content-y > file-list.visible-height {
+            file-list.content-y = file-list.visible-height - (root.selected + 1) * 23px;
+        }
+    }
+
+    VerticalLayout {
+        spacing: 0; padding: 0;
+        // The transport is deliberately as compact as the original desktop toolbar.
+        Rectangle {
+            height: 36px;
+            HorizontalLayout {
+                padding-left: 4px; padding-right: 6px; spacing: 2px;
+                ToolButton { icon: root.playing ? "pause" : "play"; label: "Play / pause · Space"; active: root.playing; clicked => { root.transport("play"); } }
+                ToolButton { icon: "stop"; label: "Stop · Esc"; clicked => { root.transport("stop"); } }
+                ToolButton { icon: "previous"; label: "Previous track"; clicked => { root.transport("previous"); } }
+                ToolButton { icon: "next"; label: "Next track"; clicked => { root.transport("next"); } }
+                Separator {}
+                ToolButton { icon: "shuffle"; label: "Shuffle folder"; active: root.shuffle; clicked => { root.transport("shuffle"); } }
+                ToolButton { icon: "repeat"; label: "Repeat folder"; active: root.repeat; clicked => { root.transport("repeat"); } }
+                Separator {}
+                ToolButton { icon: "up"; label: "Parent folder · Alt+Up"; clicked => { root.transport("up"); } }
+                ToolButton { icon: "home"; label: "Music folder"; clicked => { root.transport("home"); } }
+                ToolButton { icon: "refresh"; label: "Refresh · F5"; clicked => { root.transport("refresh"); } }
+                Separator {}
+                ToolButton { icon: "sun"; label: "Light / dark appearance"; clicked => { root.theme-changed(); } }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "Didi2"; color: Palette.muted; font-weight: 600; font-size: 14px; vertical-alignment: center; }
+                Rectangle { width: 6px; }
+                Text { text: "?"; color: Palette.muted; width: 22px; horizontal-alignment: center; vertical-alignment: center;
+                    TouchArea { clicked => { root.help-visible = !root.help-visible; } }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.rule; }
+        HorizontalLayout {
+            height: 23px; padding-left: 7px; padding-right: 9px; spacing: 12px;
+            Scrubber { value: root.progress; enabled: root.can-seek; label: "Track position"; horizontal-stretch: 1; changed(v) => { root.seek(v); } }
+            Icon { name: "volume"; width: 14px; height: 14px; }
+            Scrubber { width: 108px; value: root.volume; label: "Volume"; changed(v) => { root.volume-changed(v); } }
+        }
+        HorizontalLayout {
+            height: 31px; padding-left: 5px; padding-right: 5px; spacing: 5px;
+            Icon { name: "folder"; width: 16px; height: 16px; }
+            path-edit := LineEdit { text <=> root.directory; horizontal-stretch: 1; accepted => { root.navigate(self.text); } }
+            LineEdit { width: 162px; placeholder-text: "Filter files…"; edited => { root.filter-changed(self.text); } }
+        }
+        Rectangle { height: 1px; background: Palette.rule; }
+        HorizontalLayout {
+            spacing: 0;
+            Rectangle {
+                width: root.sidebar-width; background: Palette.paper;
+                VerticalLayout {
+                    spacing: 0;
+                    Rectangle { height: 25px; background: Palette.chrome;
+                        Text { x: 8px; text: "Folders"; color: Palette.muted; vertical-alignment: center; font-size: 11px; }
+                    }
+                    ListView {
+                        for folder[index] in root.folders : Rectangle {
+                            height: 23px;
+                            background: folder.selected ? Palette.selection : folder-touch.has-hover ? Palette.chrome : transparent;
+                            Path { x: 7px + folder.depth * 14px; y: 8px; width: 8px; height: 8px; viewbox-width: 8; viewbox-height: 8; stroke: Palette.muted; stroke-width: 1px; commands: folder.expanded ? "M1 2 L4 5 L7 2" : "M2 1 L5 4 L2 7"; }
+                            Icon { x: 23px + folder.depth * 14px; y: 4px; name: "folder"; width: 14px; height: 14px; stroke: #ba9639; fill: #e8cf82; }
+                            Text { x: 43px + folder.depth * 14px; width: max(0px, parent.width - self.x - 4px); text: folder.name; color: Palette.ink; overflow: elide; vertical-alignment: center; }
+                            folder-touch := TouchArea { clicked => { root.folder-selected(index); } double-clicked => { root.folder-toggled(index); } }
+                            TouchArea { x: folder.depth * 14px; width: 23px; clicked => { root.folder-toggled(index); } }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                width: 4px; background: Palette.chrome;
+                TouchArea {
+                    mouse-cursor: col-resize;
+                    property <length> start;
+                    pointer-event(event) => { if event.kind == PointerEventKind.down { self.start = self.mouse-x; } }
+                    moved => { if self.pressed { root.sidebar-width = max(130px, min(root.width * 0.45, root.sidebar-width + self.mouse-x - self.start)); } }
+                }
+            }
+            Rectangle {
+                background: Palette.paper; horizontal-stretch: 1;
+                VerticalLayout {
+                    spacing: 0;
+                    Rectangle {
+                        height: 25px; background: Palette.chrome;
+                        HorizontalLayout {
+                            spacing: 0;
+                            Text { text: "  Filename ↕"; color: Palette.ink; horizontal-stretch: 1; vertical-alignment: center; TouchArea { clicked => { root.sort-by("name"); } } }
+                            Rectangle { width: 1px; background: Palette.rule; }
+                            Text { width: 73px; text: "Size"; color: Palette.ink; horizontal-alignment: center; vertical-alignment: center; TouchArea { clicked => { root.sort-by("size"); } } }
+                            Rectangle { width: 1px; background: Palette.rule; }
+                            Text { width: 46px; text: "Type"; color: Palette.ink; horizontal-alignment: center; vertical-alignment: center; TouchArea { clicked => { root.sort-by("type"); } } }
+                            Rectangle { width: 1px; background: Palette.rule; }
+                            Text { width: 105px; text: "Modified (UTC)"; color: Palette.ink; horizontal-alignment: center; vertical-alignment: center; font-size: 11px; TouchArea { clicked => { root.sort-by("modified"); } } }
+                        }
+                    }
+                    file-list := ListView {
+                        for track[index] in root.tracks : Rectangle {
+                            height: 23px;
+                            background: root.selected == index ? Palette.selection : row-touch.has-hover ? Palette.chrome : Palette.paper;
+                            HorizontalLayout {
+                                spacing: 0; padding-left: 6px;
+                                Text { width: 17px; text: track.playing ? "▸" : "♪"; color: track.playing ? Palette.accent : Palette.muted; vertical-alignment: center; }
+                                Text { text: track.name; color: track.playing ? Palette.accent : Palette.ink; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { width: 74px; text: track.size; color: Palette.muted; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { width: 47px; text: track.kind; color: Palette.muted; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { width: 106px; text: track.modified; color: Palette.muted; horizontal-alignment: center; vertical-alignment: center; font-size: 11px; }
+                            }
+                            row-touch := TouchArea {
+                                clicked => { root.selected = index; keys.focus(); }
+                                double-clicked => { root.track-activated(index); }
+                            }
+                        }
+                    }
+                }
+                if root.tracks.length == 0 : Text {
+                    x: 20px; y: 50px; width: parent.width - 40px; height: parent.height - 75px;
+                    text: root.loading ? "Reading folder…" : "No audio files in this view.\nChoose a music folder on the left,\nor enter its path above.";
+                    color: Palette.muted; horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Palette.rule; }
+        Rectangle {
+            height: 92px; background: #303030;
+            HorizontalLayout {
+                padding: 12px; spacing: 14px;
+                Rectangle {
+                    width: 50px;
+                    Icon { x: 6px; y: 12px; width: 36px; height: 40px; name: "music"; stroke: root.playing ? #b4d7ed : #666666; stroke-width: 1px; }
+                }
+                VerticalLayout {
+                    spacing: 3px;
+                    Text { text: root.track-title; color: #f5f5f5; font-size: 18px; font-weight: 600; overflow: elide; vertical-alignment: center; }
+                    Text { text: root.track-detail; color: #a7a7a7; font-size: 11px; overflow: elide; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: root.elapsed + " / " + root.duration; color: #ffffff; font-size: 22px; font-weight: 600; }
+                        Text { text: root.counter; color: #adadad; vertical-alignment: center; font-size: 12px; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: root.playing ? "PLAYING" : "READY / PAUSED"; color: root.playing ? #acd1e7 : #909090; font-size: 10px; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            height: 23px; padding-left: 6px; padding-right: 6px; spacing: 12px;
+            Text { text: Palette.hint != "" ? Palette.hint : root.status; color: Palette.ink; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; font-size: 10px; }
+            Text { text: root.audio-info; color: Palette.muted; vertical-alignment: center; font-size: 10px; }
+            Text { text: (root.shuffle ? "SHUF  " : "") + (root.repeat ? "REPEAT" : ""); color: Palette.accent; vertical-alignment: center; font-size: 10px; }
+        }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " { root.transport("play"); return accept; }
+            if event.text == Key.Escape { root.transport("stop"); return accept; }
+            if event.text == Key.Return { root.track-activated(root.selected); return accept; }
+            if event.text == Key.F5 { root.transport("refresh"); return accept; }
+            if event.text == Key.UpArrow && event.modifiers.alt { root.transport("up"); return accept; }
+            if event.text == Key.UpArrow { root.selected = max(0, root.selected - 1); root.reveal-selection(); return accept; }
+            if event.text == Key.DownArrow { root.selected = min(root.tracks.length - 1, root.selected + 1); root.reveal-selection(); return accept; }
+            if event.text == Key.RightArrow { root.transport("forward"); return accept; }
+            if event.text == Key.LeftArrow { root.transport("backward"); return accept; }
+            return reject;
+        }
+    }
+    if root.help-visible : Rectangle {
+        background: #00000066;
+        TouchArea { clicked => { root.help-visible = false; } }
+        Rectangle {
+            width: 400px; height: 200px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            background: Palette.paper; border-width: 1px; border-color: Palette.rule;
+            VerticalLayout {
+                padding: 20px; spacing: 8px;
+                Text { text: "Didi2 · Directory player"; color: Palette.ink; font-size: 18px; font-weight: 600; }
+                Text { text: "Double-click a file to play. Enter a folder path above.\n\nSpace   Play / pause       Esc   Stop\n↑ / ↓   Select a file         Enter   Play selection\n← / →   Seek 5 seconds   Alt+↑   Parent folder\nF5   Refresh       Click a column heading to sort"; color: Palette.ink; font-size: 12px; }
+                Text { text: "Click anywhere to close"; color: Palette.muted; font-size: 11px; }
+            }
+        }
+    }
+}

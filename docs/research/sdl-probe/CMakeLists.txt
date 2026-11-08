@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(didi_sdl_probe C)
+find_package(SDL3 CONFIG REQUIRED)
+add_executable(sdl_probe main.c)
+target_link_libraries(sdl_probe PRIVATE SDL3::SDL3-static)

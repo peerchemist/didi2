@@ -1,0 +1,12 @@
+{
+  "platform": "macOS-27.2-arm64-arm-64bit-Mach-O",
+  "location": "/tmp/didi-smoke/Music",
+  "metric": "resident set / Windows working set",
+  "unit": "decimal MB (1,000,000 bytes)",
+  "samples": 39,
+  "sampled_peak_mb": 118.18,
+  "steady_min_mb": 118.0,
+  "steady_max_mb": 118.18,
+  "budget_mb": 30,
+  "passes": false
+}
