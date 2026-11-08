@@ -2,8 +2,10 @@ mod appearance;
 mod audio;
 mod library;
 mod media;
+mod playlist;
 mod settings;
 
+use library::{Action, Location};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{
     cell::RefCell,
@@ -17,17 +19,19 @@ slint::include_modules!();
 
 struct App {
     settings: settings::Settings,
+    location: Location,
     folders: Vec<library::Folder>,
     tracks: Arc<Vec<library::Track>>,
     visible: Vec<usize>,
     queue: Arc<Vec<library::Track>>,
     order: Vec<usize>,
+    unshuffled_order: Vec<usize>,
     queue_index: usize,
     filter: String,
     sort: String,
     descending: bool,
     generation: u64,
-    browser: mpsc::Sender<(u64, library::Action)>,
+    browser: mpsc::Sender<(u64, Action)>,
     audio: mpsc::Sender<audio::Command>,
     playback_id: u64,
     loaded: bool,
@@ -58,10 +62,10 @@ fn next_index(current: usize, length: usize, forward: bool, repeat: bool) -> Opt
 }
 
 impl App {
-    fn request(&mut self, ui: &AppWindow, action: library::Action) {
+    fn request(&mut self, ui: &AppWindow, action: Action) {
         self.generation += 1;
         ui.set_loading(true);
-        ui.set_status("Reading folder…".into());
+        ui.set_status("Reading view…".into());
         if self.browser.send((self.generation, action)).is_err() {
             ui.set_loading(false);
             ui.set_status("Directory reader is unavailable".into());
@@ -81,31 +85,43 @@ impl App {
             .filter(|(_, t)| t.name.to_lowercase().contains(&self.filter))
             .map(|(i, _)| i)
             .collect();
-        self.visible.sort_by(|&a, &b| {
-            let order = library::compare(&self.tracks[a], &self.tracks[b], &self.sort);
-            if self.descending {
-                order.reverse()
-            } else {
-                order
-            }
-        });
+        if !self.sort.is_empty() {
+            self.visible.sort_by(|&a, &b| {
+                let order = library::compare(&self.tracks[a], &self.tracks[b], &self.sort);
+                if self.descending {
+                    order.reverse()
+                } else {
+                    order
+                }
+            });
+        }
         let rows: Vec<_> = self
             .visible
             .iter()
             .map(|&i| {
                 let track = &self.tracks[i];
-                let date = time::OffsetDateTime::from(track.modified);
                 TrackRow {
                     name: track.name.as_str().into(),
-                    size: format!("{:.1} MB", track.bytes as f64 / 1_000_000.0).into(),
-                    kind: track.kind.as_str().into(),
-                    modified: format!(
-                        "{:04}-{:02}-{:02}",
-                        date.year(),
-                        u8::from(date.month()),
-                        date.day()
-                    )
+                    size: if track.available {
+                        format!("{:.1} MB", track.bytes as f64 / 1_000_000.0)
+                    } else {
+                        "Missing".into()
+                    }
                     .into(),
+                    kind: track.kind.as_str().into(),
+                    modified: track
+                        .modified
+                        .map(|modified| {
+                            let date = time::OffsetDateTime::from(modified);
+                            format!(
+                                "{:04}-{:02}-{:02}",
+                                date.year(),
+                                u8::from(date.month()),
+                                date.day()
+                            )
+                        })
+                        .unwrap_or_default()
+                        .into(),
                     playing: self.loaded && self.settings.track.as_ref() == Some(&track.path),
                 }
             })
@@ -147,25 +163,49 @@ impl App {
             return;
         }
         ui.set_loading(false);
-        if !listing.directory.as_os_str().is_empty() {
-            self.settings.directory = listing.directory;
-            ui.set_directory(self.settings.directory.to_string_lossy().as_ref().into());
+        if listing.location != self.location {
+            self.sort = if matches!(&listing.location, Location::Playlist(_)) {
+                ""
+            } else {
+                "name"
+            }
+            .into();
+            self.descending = false;
+            self.visible.clear();
+            ui.set_selected(-1);
         }
+        self.location = listing.location;
+        self.settings.playlist = None;
+        let address = match &self.location {
+            Location::Directory(path) => {
+                self.settings.directory = path.clone();
+                path.to_string_lossy().into_owned()
+            }
+            Location::Playlists => "Playlists".into(),
+            Location::Playlist(path) => {
+                self.settings.playlist = Some(path.clone());
+                format!("Playlists / {}", listing.name)
+            }
+        };
+        ui.set_directory(address.into());
+        ui.set_playlist_default_name(listing.name.into());
+        ui.set_editing_playlist(self.settings.playlist.is_some());
+        ui.set_show_modified(matches!(&self.location, Location::Directory(_)));
+        ui.set_empty_message(match &self.location {
+            Location::Playlists => "Select a playlist on the left.\nUse Save playlist to save the current file list.",
+            Location::Playlist(_) => "This playlist has no files in this view.",
+            _ => "No audio files in this view.\nChoose a music folder on the left,\nor enter its path above.",
+        }.into());
         self.folders = listing.folders;
         let folders: Vec<_> = self
             .folders
             .iter()
             .map(|folder| FolderRow {
-                name: folder
-                    .path
-                    .file_name()
-                    .unwrap_or(folder.path.as_os_str())
-                    .to_string_lossy()
-                    .as_ref()
-                    .into(),
+                name: folder.name.as_str().into(),
                 depth: folder.depth as i32,
                 expanded: folder.expanded,
-                selected: folder.path == self.settings.directory,
+                selected: folder.location == self.location,
+                expandable: !matches!(&folder.location, Location::Playlist(_)),
             })
             .collect();
         ui.set_folders(ModelRc::new(VecModel::from(folders)));
@@ -179,12 +219,48 @@ impl App {
         }
     }
 
+    fn save_playlist(&mut self, ui: &AppWindow, name: &str) {
+        if ui.get_loading() {
+            return;
+        }
+        let Some(directory) = settings::config_directory() else {
+            ui.set_playlist_error("Configuration directory is unavailable".into());
+            return;
+        };
+        let existing = match &self.location {
+            Location::Playlist(path) if name.trim() == ui.get_playlist_default_name().as_str() => {
+                Some(path.as_path())
+            }
+            _ => None,
+        };
+        let files = self
+            .visible
+            .iter()
+            .map(|&index| self.tracks[index].path.clone())
+            .collect();
+        match playlist::save(
+            &directory.join("playlists"),
+            existing,
+            playlist::Playlist {
+                name: name.to_string(),
+                files,
+            },
+        ) {
+            Ok(path) => {
+                ui.set_playlist_dialog_visible(false);
+                self.request(ui, Action::Navigate(Location::Playlist(path)));
+            }
+            Err(error) => ui.set_playlist_error(format!("Cannot save playlist: {error}").into()),
+        }
+    }
+
     fn start_selection(&mut self, ui: &AppWindow, index: i32) {
         if index < 0 || index as usize >= self.visible.len() {
             return;
         }
         self.queue = self.tracks.clone();
         self.order = self.visible.clone();
+        self.unshuffled_order = self.order.clone();
         self.queue_index = index as usize;
         let path = &self.queue[self.order[self.queue_index]].path;
         let resume = if self.settings.track.as_ref() == Some(path) {
@@ -328,8 +404,7 @@ impl App {
                 if self.settings.shuffle {
                     self.shuffle_queue();
                 } else if let Some(&current) = self.order.get(self.queue_index) {
-                    self.order
-                        .sort_by(|&a, &b| library::compare(&self.queue[a], &self.queue[b], "name"));
+                    self.order.clone_from(&self.unshuffled_order);
                     self.queue_index = self.order.iter().position(|&i| i == current).unwrap_or(0);
                 }
                 if !self.order.is_empty() {
@@ -343,12 +418,22 @@ impl App {
                 ui.set_repeat(self.settings.repeat);
             }
             "up" => {
-                if let Some(parent) = self.settings.directory.parent() {
-                    self.request(ui, library::Action::Navigate(parent.to_path_buf()));
+                let parent = match &self.location {
+                    Location::Directory(path) => path
+                        .parent()
+                        .map(|parent| Location::Directory(parent.to_path_buf())),
+                    Location::Playlist(_) => Some(Location::Playlists),
+                    Location::Playlists => None,
+                };
+                if let Some(parent) = parent {
+                    self.request(ui, Action::Navigate(parent));
                 }
             }
-            "home" => self.request(ui, library::Action::Navigate(settings::music_directory())),
-            "refresh" => self.request(ui, library::Action::Refresh),
+            "home" => self.request(
+                ui,
+                Action::Navigate(Location::Directory(settings::music_directory())),
+            ),
+            "refresh" => self.request(ui, Action::Refresh),
             _ => (),
         }
     }
@@ -498,12 +583,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut autoplay = None;
     if location.is_none()
+        && settings.playlist.is_none()
         && let Some(parent) = settings.track.as_ref().and_then(|p| p.parent())
         && parent.is_dir()
     {
         settings.directory = parent.to_path_buf();
     }
     if let Some(path) = location {
+        settings.playlist = None;
         let path = std::fs::canonicalize(path)?;
         if path.is_file() {
             if !library::supported(&path) {
@@ -546,16 +633,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_track_detail("Last session · press Play to resume".into());
         ui.set_elapsed(clock(settings.position).into());
     }
-    let (browser, listings) = library::worker();
+    let initial = settings
+        .playlist
+        .as_ref()
+        .filter(|path| path.is_file())
+        .map(|path| Location::Playlist(path.clone()))
+        .unwrap_or_else(|| Location::Directory(settings.directory.clone()));
+    let (browser, listings) =
+        library::worker(settings::config_directory().map(|directory| directory.join("playlists")));
     let (audio, snapshots) = audio::worker();
     audio.send(audio::Command::Volume(settings.volume))?;
     let app = Rc::new(RefCell::new(App {
         settings,
+        location: Location::Directory(PathBuf::new()),
         folders: vec![],
         tracks: Arc::new(vec![]),
         visible: vec![],
         queue: Arc::new(vec![]),
         order: vec![],
+        unshuffled_order: vec![],
         queue_index: 0,
         filter: String::new(),
         sort: "name".into(),
@@ -582,31 +678,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     bind!(on_navigate, |state, window, path| {
         let value = path.as_str();
-        let path = if value == "~" {
-            dirs::home_dir().unwrap_or_default()
-        } else if let Some(rest) = value.strip_prefix("~/") {
-            dirs::home_dir().unwrap_or_default().join(rest)
+        let location = if value == "Playlists" {
+            Location::Playlists
+        } else if matches!(&state.location, Location::Playlist(_))
+            && value == format!("Playlists / {}", window.get_playlist_default_name())
+        {
+            state.location.clone()
         } else {
-            let path = PathBuf::from(value);
-            if path.is_absolute() {
-                path
+            let path = if value == "~" {
+                dirs::home_dir().unwrap_or_default()
+            } else if let Some(rest) = value.strip_prefix("~/") {
+                dirs::home_dir().unwrap_or_default().join(rest)
             } else {
-                state.settings.directory.join(path)
-            }
+                let path = PathBuf::from(value);
+                if path.is_absolute() {
+                    path
+                } else {
+                    state.settings.directory.join(path)
+                }
+            };
+            Location::Directory(path)
         };
-        state.request(&window, library::Action::Navigate(path));
+        state.request(&window, Action::Navigate(location));
     });
     bind!(on_folder_selected, |state, window, index| {
         if let Some(folder) = state.folders.get(index as usize) {
-            let path = folder.path.clone();
-            state.request(&window, library::Action::Navigate(path));
+            let location = folder.location.clone();
+            state.request(&window, Action::Navigate(location));
         }
     });
     bind!(on_folder_toggled, |state, window, index| {
         if let Some(folder) = state.folders.get(index as usize) {
-            let path = folder.path.clone();
-            state.request(&window, library::Action::Toggle(path));
+            let location = folder.location.clone();
+            state.request(&window, Action::Toggle(location));
         }
+    });
+    bind!(on_save_playlist, |state, window, name| {
+        state.save_playlist(&window, name.as_str());
     });
     bind!(on_track_activated, |state, window, index| {
         state.start_selection(&window, index);
@@ -647,9 +755,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         palette.set_manual_dark(dark);
         appearance::sync_window(window.window(), Some(dark));
     });
-    let initial = app.borrow().settings.directory.clone();
-    app.borrow_mut()
-        .request(&ui, library::Action::Navigate(initial));
+    // Build the physical tree as well when restoring a playlist view.
+    if matches!(&initial, Location::Playlist(_)) {
+        let directory = app.borrow().settings.directory.clone();
+        app.borrow_mut()
+            .request(&ui, Action::Navigate(Location::Directory(directory)));
+    }
+    app.borrow_mut().request(&ui, Action::Navigate(initial));
     let timer = slint::Timer::default();
     let weak = ui.as_weak();
     let timer_app = app.clone();

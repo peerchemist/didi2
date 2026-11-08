@@ -27,6 +27,24 @@ Browse folders on the left and double-click a track to play it. Use the toolbar 
 
 Space toggles playback, Esc stops, Enter plays the selection, left/right seeks, Alt+Up opens the parent folder, and F5 refreshes. The `?` button opens the shortcut guide.
 
+## Playlists
+
+The virtual **Playlists** folder stays at the top of the folder tree. Select a playlist to browse and play its files using the same list and controls as a directory. Playlist order is preserved unless you sort a column; shuffle returns to that order when switched off.
+
+The **Save playlist** toolbar button saves the visible files, in their current order, under a name you choose. When viewing a playlist, saving with the same name updates it; a different name saves a copy. Playlists are JSON files in `didi2/playlists/`, beside `session.json` in the platform configuration directory. You can also create or edit them directly, then press F5 to refresh:
+
+```json
+{
+  "name": "Favourites",
+  "files": [
+    "/absolute/path/to/first.flac",
+    "/absolute/path/to/second.mp3"
+  ]
+}
+```
+
+Each file entry must be an absolute path on the current machine. Missing files remain visible as **Missing**. An empty `files` list is valid. Playlist filenames come from their names, with numeric suffixes for collisions. Playlists store only the name and file list; playlist views do not read or display modification times.
+
 ## System media controls
 
 Media controls are enabled by default on Linux and macOS. Play, pause, next and previous use the same playback queue as the toolbar.
