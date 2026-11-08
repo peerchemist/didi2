@@ -1,5 +1,6 @@
 mod audio;
 mod library;
+mod media;
 mod settings;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -351,6 +352,68 @@ impl App {
         }
     }
 
+    fn media_command(&mut self, ui: &AppWindow, command: media::Command) {
+        match command {
+            media::Command::Play => {
+                if self.loaded {
+                    self.audio.send(audio::Command::SetPlaying(true)).ok();
+                } else if self.order.is_empty() {
+                    self.start_selection(ui, ui.get_selected());
+                } else {
+                    self.start(ui, self.settings.position);
+                }
+            }
+            media::Command::Pause => {
+                if self.loaded {
+                    self.audio.send(audio::Command::SetPlaying(false)).ok();
+                }
+            }
+            media::Command::Toggle => {
+                if self.loaded {
+                    self.transport(ui, "play");
+                } else {
+                    self.media_command(ui, media::Command::Play);
+                }
+            }
+            media::Command::Next => self.transport(ui, "next"),
+            media::Command::Previous => self.transport(ui, "previous"),
+            media::Command::Stop => self.transport(ui, "stop"),
+            media::Command::SeekBy(offset) => {
+                self.seek_to(self.settings.position + offset);
+            }
+            media::Command::SetPosition(position) => self.seek_to(position),
+            media::Command::SetVolume(volume) => {
+                if volume.is_finite() {
+                    self.settings.volume = volume.clamp(0.0, 1.0) as f32;
+                    ui.set_volume(self.settings.volume);
+                    self.audio
+                        .send(audio::Command::Volume(self.settings.volume))
+                        .ok();
+                }
+            }
+            media::Command::SetShuffle(shuffle) => {
+                if shuffle != self.settings.shuffle {
+                    self.transport(ui, "shuffle");
+                }
+            }
+            media::Command::Raise => {
+                ui.window().set_minimized(false);
+                ui.show().ok();
+            }
+            media::Command::Quit => {
+                slint::quit_event_loop().ok();
+            }
+        }
+    }
+
+    fn seek_to(&mut self, position: f64) {
+        if self.loaded && self.duration > 0.0 && position.is_finite() {
+            let position = position.clamp(0.0, self.duration);
+            self.settings.position = position;
+            self.audio.send(audio::Command::Seek(position)).ok();
+        }
+    }
+
     fn snapshot(&mut self, ui: &AppWindow, snapshot: audio::Snapshot) {
         if snapshot.id != self.playback_id || !self.loaded {
             return;
@@ -568,6 +631,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let weak = ui.as_weak();
     let timer_app = app.clone();
     let autoplay = RefCell::new(autoplay);
+    let system_controls = RefCell::new(None);
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_millis(100),
@@ -575,7 +639,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let Some(ui) = weak.upgrade() else {
                 return;
             };
+            // The native media API needs the window's running event loop on macOS.
+            let mut controls = system_controls.borrow_mut();
+            let controls = controls.get_or_insert_with(media::Controls::new);
             let mut state = timer_app.borrow_mut();
+            for _ in 0..32 {
+                let Some(command) = controls.next_command() else {
+                    break;
+                };
+                state.media_command(&ui, command);
+            }
             while let Ok(listing) = listings.try_recv() {
                 state.accept_listing(&ui, listing);
                 if !ui.get_loading()
@@ -591,6 +664,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             while let Ok(snapshot) = snapshots.try_recv() {
                 state.snapshot(&ui, snapshot);
             }
+            controls.publish(media::State {
+                track: state.settings.track.as_deref(),
+                playback: if !state.loaded {
+                    media::Playback::Stopped
+                } else if ui.get_playing() {
+                    media::Playback::Playing
+                } else {
+                    media::Playback::Paused
+                },
+                position: state.settings.position,
+                duration: state.duration,
+                volume: state.settings.volume as f64,
+                shuffle: state.settings.shuffle,
+            });
         },
     );
     ui.run()?;

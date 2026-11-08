@@ -8,6 +8,7 @@ pub enum Command {
         position: f64,
     },
     Toggle,
+    SetPlaying(bool),
     Stop(u64),
     Seek(f64),
     Volume(f32),
@@ -82,6 +83,15 @@ pub fn worker() -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
                     Ok(Command::Toggle) => {
                         if let Some(p) = &player {
                             if p.is_paused() {
+                                p.play();
+                            } else {
+                                p.pause();
+                            }
+                        }
+                    }
+                    Ok(Command::SetPlaying(playing)) => {
+                        if let Some(p) = &player {
+                            if playing {
                                 p.play();
                             } else {
                                 p.pause();

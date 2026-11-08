@@ -11,7 +11,7 @@ Use current stable Rust and your platform's native build tools. On macOS, instal
 Debian/Ubuntu dependencies:
 
 ```sh
-sudo apt install build-essential pkg-config libasound2-dev libfontconfig1-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+sudo apt install build-essential pkg-config libdbus-1-dev libasound2-dev libfontconfig1-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
 ```
 
 ```sh
@@ -26,3 +26,32 @@ Opening a file starts playback. Without a path, Didi2 restores the last session.
 Browse folders on the left and double-click a track to play it. Use the toolbar for transport, shuffle, repeat and theme controls. The address field opens a folder; the filter field searches filenames. Click column headings to sort.
 
 Space toggles playback, Esc stops, Enter plays the selection, left/right seeks, Alt+Up opens the parent folder, and F5 refreshes. The `?` button opens the shortcut guide.
+
+## System media controls
+
+Media controls are enabled by default on Linux and macOS. Play, pause, next and previous use the same playback queue as the toolbar.
+
+On Linux, Didi2 exposes MPRIS2 on your desktop session bus as `org.mpris.MediaPlayer2.didi2.instance<PID>`. GNOME/KDE media controls can discover it. For custom keyboard shortcuts, install `playerctl` and bind these commands in your desktop or window manager:
+
+```sh
+playerctl --player=didi2 play-pause
+playerctl --player=didi2 next
+playerctl --player=didi2 previous
+playerctl --player=didi2 stop
+```
+
+Separate `play` and `pause` commands are also supported, along with position seeking, volume and filename-based track metadata:
+
+```sh
+playerctl --player=didi2 position 5+
+playerctl --player=didi2 volume 0.5
+playerctl --player=didi2 metadata
+```
+
+On macOS, Didi2 registers native Now Playing metadata and Play/Pause, Next and Previous commands for system media controls and media keys. macOS decides which active player receives the keys.
+
+If the desktop media service is unavailable, local playback continues. To build without system media integration:
+
+```sh
+cargo run --release --no-default-features -- ~/Music
+```
