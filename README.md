@@ -21,6 +21,12 @@ cargo run --release -- /path/to/track.flac
 
 Opening a file starts playback. Without a path, Didi2 restores the last session. Settings are stored under the platform configuration directory at `didi2/session.json`; `--no-session` disables session persistence.
 
+## Downloadable builds
+
+GitHub Actions builds Windows x86_64 (`.exe`), Linux x86_64 (a single executable), and a universal macOS `.dmg` containing `Didi2.app` for Intel and Apple Silicon. Each platform has its own workflow (`build-windows.yml`, `build-linux.yml`, `build-macos.yml`) and can be run independently with **Run workflow**. **Desktop builds** (`ci.yml`) runs all three on pushes, pull requests, or manually. Download files from the selected workflow's artifacts. Pushing a version tag matching `Cargo.toml`, such as `v0.2.0`, publishes all three builds through the separate `release.yml` workflow.
+
+The Windows executable includes the C runtime and opens without a console window. The Linux binary is built on Ubuntu 22.04 and uses system libraries for audio, fonts and desktop integration; run `chmod +x didi2-*-linux-x86_64` after downloading it. The macOS disk image supports macOS 11 or later; open it and drag Didi2 to Applications. The app is ad-hoc signed and is not Apple-notarized, so macOS may require approval in Privacy & Security on first launch.
+
 ## Controls
 
 Browse folders on the left and double-click a track to play it. Use the toolbar for transport, shuffle, repeat and theme controls. The address field opens a folder; the filter field searches filenames. Click column headings to sort.
