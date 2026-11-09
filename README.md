@@ -21,6 +21,18 @@ cargo run --release -- /path/to/track.flac
 
 Opening a file starts playback. Without a path, Didi2 restores the last session. Settings are stored under the platform configuration directory at `didi2/session.json`; `--no-session` disables session persistence.
 
+## Build and install on Linux
+
+Run the per-user installer:
+
+```sh
+./scripts/linux.sh install
+```
+
+This runs `cargo build -r --locked`, installs the stripped release binary to `~/.bin/didi2`, and adds a desktop launcher and scalable app icon under `~/.local/share`. No root access is needed. Set `BIN_DIR` or `XDG_DATA_HOME` to override those locations.
+
+Use `./scripts/linux.sh build` to build without installing, or `./scripts/linux.sh uninstall` to remove the installed binary, launcher and icon.
+
 ## Build and install on macOS
 
 With Rust and the Xcode Command Line Tools installed, run:

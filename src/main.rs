@@ -629,6 +629,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_renderer_name("software")
         .build()?;
     slint::platform::set_platform(Box::new(backend))?;
+    slint::set_xdg_app_id("didi2")?;
     let ui = AppWindow::new()?;
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.global::<Palette>().set_desktop(desktop_style);
