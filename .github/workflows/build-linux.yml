@@ -30,7 +30,7 @@ jobs:
     - name: Install Linux dependencies
       run: |
         sudo apt-get update
-        sudo apt-get install -y pkg-config libdbus-1-dev libasound2-dev libfontconfig1-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+        sudo apt-get install -y pkg-config libdbus-1-dev libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev
     - name: Set up Rust
       run: |
         rustup toolchain install stable --profile minimal --component clippy --component rustfmt

@@ -58,12 +58,12 @@ pub fn color_scheme(requested: &str) -> Result<Option<bool>, String> {
     }
 }
 
-pub fn window_theme(dark: Option<bool>) -> Option<slint::winit_030::winit::window::Theme> {
-    use slint::winit_030::winit::window::Theme;
+pub fn window_theme(dark: Option<bool>) -> Option<i_slint_backend_winit::winit::window::Theme> {
+    use i_slint_backend_winit::winit::window::Theme;
     dark.map(|dark| if dark { Theme::Dark } else { Theme::Light })
 }
 
 pub fn sync_window(window: &slint::Window, dark: Option<bool>) {
-    use slint::winit_030::WinitWindowAccessor;
+    use i_slint_backend_winit::WinitWindowAccessor;
     window.with_winit_window(|window| window.set_theme(window_theme(dark)));
 }

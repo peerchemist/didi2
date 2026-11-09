@@ -624,11 +624,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings.directory = settings::music_directory();
     }
     let window_theme = appearance::window_theme(settings.dark);
-    slint::BackendSelector::new()
-        .with_winit_window_attributes_hook(move |attributes| attributes.with_theme(window_theme))
-        .backend_name("winit".into())
-        .renderer_name("software".into())
-        .select()?;
+    let backend = i_slint_backend_winit::Backend::builder()
+        .with_window_attributes_hook(move |attributes| attributes.with_theme(window_theme))
+        .with_renderer_name("software")
+        .build()?;
+    slint::platform::set_platform(Box::new(backend))?;
     let ui = AppWindow::new()?;
     ui.global::<Palette>().set_desktop(desktop_style);
     if let Some(dark) = settings.dark {

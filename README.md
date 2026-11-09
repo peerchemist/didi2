@@ -8,10 +8,10 @@ Didi2 uses Slint's software renderer. Audio playback uses Rodio, Symphonia and C
 
 Use current stable Rust and your platform's native build tools. On macOS, install the Xcode Command Line Tools. On Windows, use the Rust MSVC toolchain and Visual Studio C++ build tools.
 
-Debian/Ubuntu dependencies:
+Debian/Ubuntu build dependencies (native Wayland):
 
 ```sh
-sudo apt install build-essential pkg-config libdbus-1-dev libasound2-dev libfontconfig1-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+sudo apt install build-essential pkg-config libdbus-1-dev libasound2-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev
 ```
 
 ```sh
@@ -38,7 +38,7 @@ Use `./scripts/macos.sh build` to create only `dist/Didi2.app`, or `./scripts/ma
 
 GitHub Actions builds Windows x86_64 (`.exe`), Linux x86_64 (a single executable), and a universal macOS `.dmg` containing `Didi2.app` for Intel and Apple Silicon. Each platform has its own workflow (`build-windows.yml`, `build-linux.yml`, `build-macos.yml`) and can be run independently with **Run workflow**. **Desktop builds** (`ci.yml`) runs all three on pushes, pull requests, or manually. Download files from the selected workflow's artifacts. Pushing a version tag matching `Cargo.toml`, such as `v0.2.0`, publishes all three builds through the separate `release.yml` workflow.
 
-The Windows executable includes the C runtime and opens without a console window. The Linux binary is built on Ubuntu 22.04 and uses system libraries for audio, fonts and desktop integration; run `chmod +x didi2-*-linux-x86_64` after downloading it. The macOS disk image supports macOS 11 or later; open it and drag Didi2 to Applications. The app is ad-hoc signed and is not Apple-notarized, so macOS may require approval in Privacy & Security on first launch.
+The Windows executable includes the C runtime and opens without a console window. The Linux binary requires a Wayland session, is built on Ubuntu 22.04 and uses system libraries for audio, fonts and desktop integration; run `chmod +x didi2-*-linux-x86_64` after downloading it. The macOS disk image supports macOS 11 or later; open it and drag Didi2 to Applications. The app is ad-hoc signed and is not Apple-notarized, so macOS may require approval in Privacy & Security on first launch.
 
 ## Controls
 
