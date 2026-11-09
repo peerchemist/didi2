@@ -714,6 +714,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::platform::set_platform(Box::new(backend))?;
     slint::set_xdg_app_id("didi2")?;
     let ui = AppWindow::new()?;
+    if let Some([width, height]) = settings.window_size {
+        ui.window().set_size(slint::LogicalSize::new(width, height));
+    }
+    ui.window().set_maximized(settings.window_maximized);
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.global::<Palette>().set_desktop(desktop_style);
     if let Some(dark) = settings.dark {
@@ -930,8 +934,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     });
     ui.run()?;
-    if !no_session && let Err(error) = app.borrow().settings.save() {
-        eprintln!("Could not save session: {error}");
+    if !no_session {
+        let window = ui.window();
+        let mut state = app.borrow_mut();
+        state.settings.window_maximized = window.is_maximized();
+        if !window.is_maximized() && !window.is_fullscreen() {
+            let size = window.size().to_logical(window.scale_factor());
+            state.settings.window_size = Some([size.width, size.height]);
+        }
+        if let Err(error) = state.settings.save() {
+            eprintln!("Could not save session: {error}");
+        }
     }
     Ok(())
 }

@@ -15,6 +15,8 @@ pub struct Settings {
     pub dark: Option<bool>,
     pub shuffle: bool,
     pub repeat: bool,
+    pub window_size: Option<[f32; 2]>,
+    pub window_maximized: bool,
 }
 
 pub fn music_directory() -> PathBuf {
@@ -35,6 +37,8 @@ impl Default for Settings {
             dark: None,
             shuffle: false,
             repeat: false,
+            window_size: None,
+            window_maximized: false,
         }
     }
 }
@@ -69,6 +73,14 @@ impl Settings {
         } else {
             0.7
         };
+        if value.window_size.is_some_and(|[width, height]| {
+            !width.is_finite()
+                || !height.is_finite()
+                || !(660.0..=16_384.0).contains(&width)
+                || !(310.0..=16_384.0).contains(&height)
+        }) {
+            value.window_size = None;
+        }
         value
     }
 

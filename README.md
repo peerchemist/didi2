@@ -19,7 +19,7 @@ cargo run --release -- ~/Music
 cargo run --release -- /path/to/track.flac
 ```
 
-Opening a file starts playback. Without a path, Didi2 restores the last session. Settings are stored under the platform configuration directory at `didi2/session.json`; `--no-session` disables session persistence.
+Opening a file starts playback. Without a path, Didi2 restores the last session. Settings, including the last window size, are stored under the platform configuration directory at `didi2/session.json`; `--no-session` disables session persistence.
 
 ## Build and install on Linux
 
