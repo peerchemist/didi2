@@ -11,6 +11,8 @@ use library::{Action, Location};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
+    fs,
+    path::Path,
     path::PathBuf,
     rc::Rc,
     sync::{Arc, mpsc},
@@ -44,6 +46,64 @@ struct App {
 fn clock(seconds: f64) -> String {
     let seconds = seconds.max(0.0) as u64;
     format!("{}'{:02}", seconds / 60, seconds % 60)
+}
+
+fn resolve_path(value: &str, relative_to: &Path) -> PathBuf {
+    if value == "~" {
+        dirs::home_dir().unwrap_or_default()
+    } else if let Some(rest) = value.strip_prefix("~/") {
+        dirs::home_dir().unwrap_or_default().join(rest)
+    } else {
+        let path = PathBuf::from(value);
+        if path.is_absolute() {
+            path
+        } else {
+            relative_to.join(path)
+        }
+    }
+}
+
+fn directory_suggestions(value: &str, relative_to: &Path) -> Vec<PathSuggestion> {
+    if value.is_empty() || value == "Playlists" || value.starts_with("Playlists / ") {
+        return Vec::new();
+    }
+    let candidate = resolve_path(value, relative_to);
+    let list_children = value.ends_with(['/', '\\']);
+    let (parent, prefix) = if list_children {
+        (candidate.as_path(), "")
+    } else {
+        (
+            candidate.parent().unwrap_or(relative_to),
+            candidate
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(""),
+        )
+    };
+    let prefix_lower = prefix.to_lowercase();
+    let show_hidden = prefix.starts_with('.');
+    let Ok(entries) = fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    let mut matches: Vec<_> = entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            ((!name.starts_with('.') || show_hidden)
+                && name.to_lowercase().starts_with(&prefix_lower))
+            .then(|| (name, entry.path()))
+        })
+        .collect();
+    matches.sort_by(|a, b| natord::compare_ignore_case(&a.0, &b.0));
+    matches
+        .into_iter()
+        .take(7)
+        .map(|(name, path)| PathSuggestion {
+            name: name.into(),
+            path: path.to_string_lossy().as_ref().into(),
+        })
+        .collect()
 }
 
 fn next_index(current: usize, length: usize, forward: bool, repeat: bool) -> Option<usize> {
@@ -715,22 +775,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         {
             state.location.clone()
         } else {
-            let path = if value == "~" {
-                dirs::home_dir().unwrap_or_default()
-            } else if let Some(rest) = value.strip_prefix("~/") {
-                dirs::home_dir().unwrap_or_default().join(rest)
-            } else {
-                let path = PathBuf::from(value);
-                if path.is_absolute() {
-                    path
-                } else {
-                    state.settings.directory.join(path)
-                }
-            };
+            let path = resolve_path(value, &state.settings.directory);
             Location::Directory(path)
         };
         state.request(&window, Action::Navigate(location));
     });
+    {
+        let state = app.clone();
+        let weak = ui.as_weak();
+        ui.on_complete_path(move |path| {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let state = state.borrow();
+            let suggestions = directory_suggestions(path.as_str(), &state.settings.directory);
+            window.set_path_suggestions(ModelRc::new(VecModel::from(suggestions)));
+        });
+    }
     bind!(on_folder_selected, |state, window, index| {
         if let Some(folder) = state.folders.get(index as usize) {
             let location = folder.location.clone();

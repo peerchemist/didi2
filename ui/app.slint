@@ -4,6 +4,7 @@ export enum DesktopStyle { classic, macos, adwaita, breeze }
 
 export struct FolderRow { name: string, depth: int, expanded: bool, selected: bool, expandable: bool }
 export struct TrackRow { name: string, size: string, kind: string, modified: string, playing: bool }
+export struct PathSuggestion { name: string, path: string }
 
 export global Palette {
     in-out property <DesktopStyle> desktop: DesktopStyle.classic;
@@ -66,8 +67,12 @@ component Entry inherits Rectangle {
     in property <string> placeholder-text;
     in property <string> label;
     in property <bool> enabled: true;
+    in property <bool> completion-enabled: false;
+    in property <bool> completion-active: false;
+    out property <bool> has-focus: input.has-focus;
     callback accepted(string);
     callback edited(string);
+    callback completion-key(string);
     min-width: 80px;
     min-height: 26px;
     preferred-height: Palette.desktop == DesktopStyle.adwaita ? 32px : 28px;
@@ -114,6 +119,14 @@ component Entry inherits Rectangle {
                 accessible-placeholder-text: root.placeholder-text;
                 accepted => { root.accepted(self.text); }
                 edited => { root.edited(self.text); }
+                key-pressed(event) => {
+                    if !root.completion-enabled || !root.completion-active { return reject; }
+                    if event.text == Key.DownArrow { root.completion-key("down"); return accept; }
+                    if event.text == Key.UpArrow { root.completion-key("up"); return accept; }
+                    if event.text == Key.Tab { root.completion-key("complete"); return accept; }
+                    if event.text == Key.Escape { root.completion-key("dismiss"); return accept; }
+                    return reject;
+                }
                 cursor-position-changed(cursor) => {
                     if cursor.x + self.x < 0px {
                         cursor-shift = -cursor.x;
@@ -281,6 +294,7 @@ export component AppWindow inherits Window {
     forward-focus: keys;
     in property <[FolderRow]> folders;
     in property <[TrackRow]> tracks;
+    in property <[PathSuggestion]> path-suggestions;
     in-out property <string> directory;
     in-out property <int> selected: -1;
     in property <string> track-title: "Didi2 · Directory player";
@@ -307,9 +321,12 @@ export component AppWindow inherits Window {
     in property <string> app-version;
     in-out property <bool> about-visible: false;
     property <bool> modal-open: playlist-dialog-visible || about-visible;
+    property <bool> path-suggestions-visible: false;
+    property <int> path-suggestion-selected: 0;
     property <length> sidebar-width: 214px;
     callback transport(string);
     callback navigate(string);
+    callback complete-path(string);
     callback folder-selected(int);
     callback folder-toggled(int);
     callback save-playlist(string);
@@ -337,6 +354,13 @@ export component AppWindow inherits Window {
         if root.selected * Palette.row-height + file-list.content-y < 0px { file-list.content-y = -root.selected * Palette.row-height; }
         if (root.selected + 1) * Palette.row-height + file-list.content-y > file-list.visible-height {
             file-list.content-y = file-list.visible-height - (root.selected + 1) * Palette.row-height;
+        }
+    }
+    function choose-path-suggestion(navigate: bool) {
+        if path-suggestion-selected >= 0 && path-suggestion-selected < path-suggestions.length {
+            directory = path-suggestions[path-suggestion-selected].path;
+            path-suggestions-visible = false;
+            if navigate { root.navigate(directory); }
         }
     }
 
@@ -378,7 +402,32 @@ export component AppWindow inherits Window {
         HorizontalLayout {
             height: Palette.address-height; padding-left: 7px; padding-right: 7px; spacing: 7px;
             Icon { name: "folder"; width: 16px; height: 16px; }
-            path-edit := Entry { enabled: !root.modal-open; label: "Folder path"; text <=> root.directory; horizontal-stretch: 1; accepted => { root.navigate(self.text); } }
+            path-edit := Entry {
+                enabled: !root.modal-open; completion-enabled: true;
+                completion-active: root.path-suggestions-visible && root.path-suggestions.length > 0;
+                label: "Folder path"; text <=> root.directory; horizontal-stretch: 1;
+                edited(value) => {
+                    root.path-suggestion-selected = 0;
+                    root.path-suggestions-visible = true;
+                    root.complete-path(value);
+                }
+                accepted => {
+                    if root.path-suggestions-visible && root.path-suggestions.length > 0 {
+                        root.choose-path-suggestion(true);
+                    } else {
+                        root.navigate(self.text);
+                    }
+                }
+                completion-key(key) => {
+                    if key == "dismiss" { root.path-suggestions-visible = false; }
+                    else if key == "complete" && root.path-suggestions-visible { root.choose-path-suggestion(false); }
+                    else if key == "down" && root.path-suggestions-visible {
+                        root.path-suggestion-selected = min(root.path-suggestions.length - 1, root.path-suggestion-selected + 1);
+                    } else if key == "up" && root.path-suggestions-visible {
+                        root.path-suggestion-selected = max(0, root.path-suggestion-selected - 1);
+                    }
+                }
+            }
             Entry { enabled: !root.modal-open; label: "Filter files"; width: 162px; placeholder-text: "Filter files…"; edited => { root.filter-changed(self.text); } }
         }
         Rectangle { height: 1px; background: Palette.rule; }
@@ -495,6 +544,44 @@ export component AppWindow inherits Window {
             Text { text: Palette.hint != "" ? Palette.hint : root.status; color: Palette.ink; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; font-size: 10px; }
             Text { text: root.audio-info; color: Palette.muted; vertical-alignment: center; font-size: 10px; }
             Text { text: (root.shuffle ? "SHUF  " : "") + (root.repeat ? "REPEAT" : ""); color: Palette.accent; vertical-alignment: center; font-size: 10px; }
+        }
+    }
+    Rectangle {
+        visible: root.path-suggestions-visible && root.path-suggestions.length > 0 && !root.modal-open;
+        x: 30px;
+        y: Palette.toolbar-height + 1px + 23px + Palette.address-height;
+        width: root.width - 206px;
+        height: root.path-suggestions.length * 29px + 2px;
+        background: Palette.paper;
+        border-width: 1px;
+        border-color: Palette.rule;
+        border-radius: Palette.control-radius;
+        clip: true;
+        VerticalLayout {
+            padding: 1px;
+            spacing: 0;
+            for suggestion[index] in root.path-suggestions : Rectangle {
+                height: 29px;
+                background: root.path-suggestion-selected == index ? Palette.selection : suggestion-touch.has-hover ? Palette.hover : transparent;
+                Icon {
+                    x: 8px; y: (parent.height - 15px) / 2;
+                    name: "folder"; width: 15px; height: 15px;
+                    stroke: root.path-suggestion-selected == index ? Palette.selected-text : Palette.folder-stroke;
+                    fill: root.path-suggestion-selected == index && !Palette.classic ? #ffffff33 : Palette.folder-fill;
+                }
+                Text {
+                    x: 31px; width: parent.width - 39px; height: parent.height;
+                    text: suggestion.name;
+                    color: root.path-suggestion-selected == index ? Palette.selected-text : Palette.ink;
+                    overflow: elide; vertical-alignment: center;
+                }
+                suggestion-touch := TouchArea {
+                    clicked => {
+                        root.path-suggestion-selected = index;
+                        root.choose-path-suggestion(true);
+                    }
+                }
+            }
         }
     }
     keys := FocusScope {
