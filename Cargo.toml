@@ -1,6 +1,6 @@
 [package]
 name = "didi2"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 description = "A compact, directory-first music player inspired by 1by1"
 build = "build.rs"
