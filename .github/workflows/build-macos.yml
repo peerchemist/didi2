@@ -39,16 +39,11 @@ jobs:
     - name: Check executable starts
       run: cargo run --release --locked --target "$TARGET" -- --help
     - name: Package
-      env:
-        VERSION: "${{ steps.metadata.outputs.version }}"
       run: |
-        cargo build --release --locked --target x86_64-apple-darwin
-        bash .github/scripts/package-macos.sh "$VERSION" \
-          "target/$TARGET/release/didi2" target/x86_64-apple-darwin/release/didi2 \
-          "dist/didi2-$VERSION-macos-universal.dmg"
+        ./scripts/macos.sh dmg --universal
     - name: Upload build
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
-        path: dist/*
+        path: dist/*.dmg
         archive: false
         if-no-files-found: error

@@ -21,6 +21,19 @@ cargo run --release -- /path/to/track.flac
 
 Opening a file starts playback. Without a path, Didi2 restores the last session. Settings are stored under the platform configuration directory at `didi2/session.json`; `--no-session` disables session persistence.
 
+## Build and install on macOS
+
+With Rust and the Xcode Command Line Tools installed, run:
+
+```sh
+./scripts/macos.sh install
+open ~/Applications/Didi2.app
+```
+
+This builds an optimized release for your Mac, bundles the executable and [original Didi icon](https://codeberg.org/alchemydoo/didi/src/branch/master/didi.svg), ad-hoc signs the app, and installs it into `~/Applications`. Quit Didi2 before reinstalling. To install for all users instead, use `INSTALL_DIR=/Applications ./scripts/macos.sh install` with an account that can write to `/Applications`.
+
+Use `./scripts/macos.sh build` to create only `dist/Didi2.app`, or `./scripts/macos.sh dmg` to create a DMG with the app and an Applications shortcut. Add `--universal` to either command to build for both Intel and Apple Silicon; otherwise only your Rust toolchain's native architecture is built. GitHub Actions uses the same script for its universal DMG. Local builds require no Apple developer account or notarization credentials.
+
 ## Downloadable builds
 
 GitHub Actions builds Windows x86_64 (`.exe`), Linux x86_64 (a single executable), and a universal macOS `.dmg` containing `Didi2.app` for Intel and Apple Silicon. Each platform has its own workflow (`build-windows.yml`, `build-linux.yml`, `build-macos.yml`) and can be run independently with **Run workflow**. **Desktop builds** (`ci.yml`) runs all three on pushes, pull requests, or manually. Download files from the selected workflow's artifacts. Pushing a version tag matching `Cargo.toml`, such as `v0.2.0`, publishes all three builds through the separate `release.yml` workflow.
