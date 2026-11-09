@@ -41,6 +41,7 @@ struct App {
     loaded: bool,
     duration: f64,
     random: u64,
+    folder_query: String,
 }
 
 fn clock(seconds: f64) -> String {
@@ -124,6 +125,27 @@ fn next_index(current: usize, length: usize, forward: bool, repeat: bool) -> Opt
 }
 
 impl App {
+    fn type_in_folders(&mut self, key: &str) -> i32 {
+        match key {
+            "clear" => {
+                self.folder_query.clear();
+                return -1;
+            }
+            "backspace" => {
+                self.folder_query.pop();
+            }
+            text if !text.is_empty() && text.chars().all(|character| !character.is_control()) => {
+                self.folder_query.push_str(text);
+            }
+            _ => return -2,
+        }
+        let query = self.folder_query.to_lowercase();
+        self.folders
+            .iter()
+            .position(|folder| folder.name.to_lowercase().starts_with(&query))
+            .map_or(-1, |index| index as i32)
+    }
+
     fn request(&mut self, ui: &AppWindow, action: Action) {
         self.generation += 1;
         ui.set_loading(true);
@@ -285,6 +307,7 @@ impl App {
             })
             .collect();
         ui.set_folders(ModelRc::new(VecModel::from(folders)));
+        ui.set_folder_cursor(-1);
         if !Arc::ptr_eq(&self.tracks, &listing.tracks) {
             self.visible.clear();
             self.tracks = listing.tracks;
@@ -751,6 +774,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .duration_since(SystemTime::UNIX_EPOCH)?
             .as_nanos() as u64
             | 1,
+        folder_query: String::new(),
     }));
     macro_rules! bind {
         ($method:ident, |$state:ident, $window:ident $(, $arg:ident)*| $body:block) => {{
@@ -791,6 +815,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let suggestions = directory_suggestions(path.as_str(), &state.settings.directory);
             window.set_path_suggestions(ModelRc::new(VecModel::from(suggestions)));
         });
+    }
+    {
+        let state = app.clone();
+        ui.on_folder_type(move |key| state.borrow_mut().type_in_folders(key.as_str()));
     }
     bind!(on_folder_selected, |state, window, index| {
         if let Some(folder) = state.folders.get(index as usize) {

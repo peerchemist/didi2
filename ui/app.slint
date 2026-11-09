@@ -297,6 +297,7 @@ export component AppWindow inherits Window {
     in property <[PathSuggestion]> path-suggestions;
     in-out property <string> directory;
     in-out property <int> selected: -1;
+    in-out property <int> folder-cursor: -1;
     in property <string> track-title: "Didi2 · Directory player";
     in property <string> track-detail: "Your folders. Your music.";
     in property <string> elapsed: "0'00";
@@ -327,6 +328,7 @@ export component AppWindow inherits Window {
     callback transport(string);
     callback navigate(string);
     callback complete-path(string);
+    callback folder-type(string) -> int;
     callback folder-selected(int);
     callback folder-toggled(int);
     callback save-playlist(string);
@@ -354,6 +356,14 @@ export component AppWindow inherits Window {
         if root.selected * Palette.row-height + file-list.content-y < 0px { file-list.content-y = -root.selected * Palette.row-height; }
         if (root.selected + 1) * Palette.row-height + file-list.content-y > file-list.visible-height {
             file-list.content-y = file-list.visible-height - (root.selected + 1) * Palette.row-height;
+        }
+    }
+    function reveal-folder() {
+        if root.folder-cursor * Palette.row-height + folder-list.content-y < 0px {
+            folder-list.content-y = -root.folder-cursor * Palette.row-height;
+        }
+        if (root.folder-cursor + 1) * Palette.row-height + folder-list.content-y > folder-list.visible-height {
+            folder-list.content-y = folder-list.visible-height - (root.folder-cursor + 1) * Palette.row-height;
         }
     }
     function choose-path-suggestion(navigate: bool) {
@@ -435,25 +445,59 @@ export component AppWindow inherits Window {
             spacing: 0;
             Rectangle {
                 width: root.sidebar-width; background: Palette.sidebar;
+                forward-focus: folder-keys;
                 VerticalLayout {
                     spacing: 0;
                     Rectangle { height: 25px; background: Palette.header;
                         Text { x: 10px; text: "Folders"; color: Palette.muted; vertical-alignment: center; font-size: 11px; font-weight: Palette.header-weight; }
                     }
-                    ListView {
+                    folder-list := ListView {
                         for folder[index] in root.folders : Rectangle {
+                            property <bool> highlighted: root.folder-cursor < 0 ? folder.selected : root.folder-cursor == index;
                             height: Palette.row-height;
                             Rectangle {
                                 x: Palette.row-inset; y: 1px; width: parent.width - 2 * Palette.row-inset; height: parent.height - 2px;
                                 border-radius: Palette.row-radius;
-                                background: folder.selected ? Palette.selection : folder-touch.has-hover ? Palette.hover : transparent;
+                                background: highlighted ? Palette.selection : folder-touch.has-hover ? Palette.hover : transparent;
                             }
-                            if folder.expandable : Path { x: 7px + folder.depth * 14px; y: (parent.height - 8px) / 2; width: 8px; height: 8px; viewbox-width: 8; viewbox-height: 8; stroke: folder.selected ? Palette.selected-muted : Palette.muted; stroke-width: 1px; commands: folder.expanded ? "M1 2 L4 5 L7 2" : "M2 1 L5 4 L2 7"; }
-                            Icon { x: 23px + folder.depth * 14px; y: (parent.height - 14px) / 2; name: folder.expandable ? "folder" : "music"; width: 14px; height: 14px; stroke: folder.selected ? Palette.selected-text : Palette.folder-stroke; fill: folder.expandable ? (folder.selected && !Palette.classic ? #ffffff33 : Palette.folder-fill) : transparent; }
-                            Text { x: 43px + folder.depth * 14px; width: max(0px, parent.width - self.x - 4px); text: folder.name; color: folder.selected ? Palette.selected-text : Palette.ink; overflow: elide; vertical-alignment: center; }
-                            folder-touch := TouchArea { clicked => { root.folder-selected(index); } double-clicked => { root.folder-toggled(index); } }
-                            if folder.expandable : TouchArea { x: folder.depth * 14px; width: 23px; clicked => { root.folder-toggled(index); } }
+                            if folder.expandable : Path { x: 7px + folder.depth * 14px; y: (parent.height - 8px) / 2; width: 8px; height: 8px; viewbox-width: 8; viewbox-height: 8; stroke: highlighted ? Palette.selected-muted : Palette.muted; stroke-width: 1px; commands: folder.expanded ? "M1 2 L4 5 L7 2" : "M2 1 L5 4 L2 7"; }
+                            Icon { x: 23px + folder.depth * 14px; y: (parent.height - 14px) / 2; name: folder.expandable ? "folder" : "music"; width: 14px; height: 14px; stroke: highlighted ? Palette.selected-text : Palette.folder-stroke; fill: folder.expandable ? (highlighted && !Palette.classic ? #ffffff33 : Palette.folder-fill) : transparent; }
+                            Text { x: 43px + folder.depth * 14px; width: max(0px, parent.width - self.x - 4px); text: folder.name; color: highlighted ? Palette.selected-text : Palette.ink; overflow: elide; vertical-alignment: center; }
+                            folder-touch := TouchArea {
+                                clicked => { root.folder-type("clear"); root.folder-cursor = index; folder-keys.focus(); root.folder-selected(index); }
+                                double-clicked => { root.folder-toggled(index); }
+                            }
+                            if folder.expandable : TouchArea { x: folder.depth * 14px; width: 23px; clicked => { root.folder-type("clear"); root.folder-cursor = index; folder-keys.focus(); root.folder-toggled(index); } }
                         }
+                    }
+                }
+                folder-keys := FocusScope {
+                    focus-on-click: false;
+                    changed has-focus => {
+                        if !self.has-focus { root.folder-type("clear"); root.folder-cursor = -1; }
+                    }
+                    key-pressed(event) => {
+                        if event.text == Key.Return && root.folder-cursor >= 0 {
+                            root.folder-type("clear");
+                            root.folder-selected(root.folder-cursor);
+                            return accept;
+                        }
+                        if event.text == Key.Escape {
+                            root.folder-type("clear");
+                            root.folder-cursor = -1;
+                            return accept;
+                        }
+                        if event.text == Key.Backspace {
+                            let match = root.folder-type("backspace");
+                            if match >= 0 { root.folder-cursor = match; root.reveal-folder(); }
+                            return accept;
+                        }
+                        if event.text == Key.Tab || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                            return reject;
+                        }
+                        let match = root.folder-type(event.text);
+                        if match >= 0 { root.folder-cursor = match; root.reveal-folder(); }
+                        return match >= -1 ? accept : reject;
                     }
                 }
             }
