@@ -26,7 +26,8 @@ root=$PWD
 bin_dir=${BIN_DIR:-"$HOME/.bin"}
 data_home=${XDG_DATA_HOME:-"$HOME/.local/share"}
 application_dir="$data_home/applications"
-icon_dir="$data_home/icons/hicolor/scalable/apps"
+icon_theme_dir="$data_home/icons/hicolor"
+icon_dir="$icon_theme_dir/scalable/apps"
 binary="$bin_dir/didi2"
 desktop_file="$application_dir/didi2.desktop"
 icon="$icon_dir/didi2.svg"
@@ -37,9 +38,16 @@ refresh_desktop() {
     fi
 }
 
+refresh_icons() {
+    if [[ -d $icon_theme_dir ]] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        gtk-update-icon-cache --force --ignore-theme-index --quiet "$icon_theme_dir"
+    fi
+}
+
 if [[ $action == uninstall ]]; then
     rm -f "$binary" "$desktop_file" "$icon"
     refresh_desktop
+    refresh_icons
     echo "Removed: $binary"
     echo "Removed: $desktop_file"
     echo "Removed: $icon"
@@ -103,6 +111,7 @@ fi
 chmod 644 "$desktop_stage"
 mv -f "$desktop_stage" "$desktop_file"
 refresh_desktop
+refresh_icons
 
 echo "Installed: $binary"
 echo "Launcher:  $desktop_file"
