@@ -175,6 +175,7 @@ component ToolButton inherits Rectangle {
     accessible-label: label;
     accessible-enabled: enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: focus;
     Icon { visible: !root.icon.is-empty; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; name: root.icon; stroke: root.icon-color; }
     Text { visible: root.icon.is-empty; text: root.label; color: root.icon-color; horizontal-alignment: center; vertical-alignment: center; }
     focus := FocusScope {
@@ -189,6 +190,59 @@ component ToolButton inherits Rectangle {
 
 component Separator inherits Rectangle {
     width: 1px; height: 16px; background: Palette.rule;
+}
+
+component AboutDialog inherits Rectangle {
+    in property <string> version;
+    callback dismissed;
+    background: #00000066;
+    init => { close-button.focus(); }
+    TouchArea { clicked => { root.dismissed(); } }
+    FocusScope {
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(440px, parent.width - 32px); height: 280px;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            background: Palette.paper;
+            border-radius: Palette.classic ? 0px : 12px;
+            border-width: 1px; border-color: Palette.rule;
+            TouchArea { }
+            VerticalLayout {
+                padding: 20px; spacing: 10px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text { text: "Didi2"; color: Palette.ink; font-size: 22px; font-weight: 600; }
+                    Text { text: "Version " + root.version; color: Palette.muted; font-size: 11px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Text { text: "Your folders. Your music.\nA compact directory music player.";
+                    color: Palette.muted; font-size: 12px; }
+                Rectangle { height: 1px; background: Palette.rule; }
+                Text { text: "Keyboard shortcuts"; color: Palette.ink; font-size: 12px; font-weight: 600; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Space\nEsc\n↑ / ↓\nEnter";
+                        color: Palette.muted; font-size: 12px; horizontal-stretch: 0; }
+                    Text { text: "Play / pause\nStop\nSelect a file\nPlay selection";
+                        color: Palette.ink; font-size: 12px; }
+                    Text { text: "← / →\nAlt+↑\nF5";
+                        color: Palette.muted; font-size: 12px; horizontal-stretch: 0; }
+                    Text { text: "Seek 5 seconds\nParent folder\nRefresh";
+                        color: Palette.ink; font-size: 12px; }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: "Double-click a file to play.\nClick a column heading to sort.";
+                        color: Palette.muted; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
+                    close-button := ToolButton { label: "Close"; prominent: true; clicked => { root.dismissed(); } }
+                }
+            }
+        }
+    }
 }
 
 component Scrubber inherits Rectangle {
@@ -250,7 +304,9 @@ export component AppWindow inherits Window {
     in-out property <bool> playlist-dialog-visible: false;
     in-out property <string> playlist-name;
     in-out property <string> playlist-error;
-    in-out property <bool> help-visible: false;
+    in property <string> app-version;
+    in-out property <bool> about-visible: false;
+    property <bool> modal-open: playlist-dialog-visible || about-visible;
     property <length> sidebar-width: 214px;
     callback transport(string);
     callback navigate(string);
@@ -268,10 +324,13 @@ export component AppWindow inherits Window {
         if playlist-dialog-visible { playlist-name-edit.focus(); }
         else { keys.focus(); }
     }
+    changed about-visible => {
+        if !about-visible { about-button.focus(); }
+    }
     public function show-playlist-dialog() {
         playlist-name = playlist-default-name;
         playlist-error = "";
-        help-visible = false;
+        about-visible = false;
         playlist-dialog-visible = true;
     }
     function reveal-selection() {
@@ -290,26 +349,23 @@ export component AppWindow inherits Window {
                 padding-left: 8px; padding-right: 8px; spacing: 3px;
                 padding-top: (Palette.toolbar-height - 30px) / 2;
                 padding-bottom: (Palette.toolbar-height - 30px) / 2;
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: root.playing ? "pause" : "play"; prominent: true; label: "Play / pause · Space"; active: root.playing; clicked => { root.transport("play"); } }
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "stop"; label: "Stop · Esc"; clicked => { root.transport("stop"); } }
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "previous"; label: "Previous track"; clicked => { root.transport("previous"); } }
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "next"; label: "Next track"; clicked => { root.transport("next"); } }
+                ToolButton { enabled: !root.modal-open; icon: root.playing ? "pause" : "play"; prominent: true; label: "Play / pause · Space"; active: root.playing; clicked => { root.transport("play"); } }
+                ToolButton { enabled: !root.modal-open; icon: "stop"; label: "Stop · Esc"; clicked => { root.transport("stop"); } }
+                ToolButton { enabled: !root.modal-open; icon: "previous"; label: "Previous track"; clicked => { root.transport("previous"); } }
+                ToolButton { enabled: !root.modal-open; icon: "next"; label: "Next track"; clicked => { root.transport("next"); } }
                 Separator {}
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "shuffle"; label: "Shuffle folder"; active: root.shuffle; clicked => { root.transport("shuffle"); } }
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "repeat"; label: "Repeat folder"; active: root.repeat; clicked => { root.transport("repeat"); } }
+                ToolButton { enabled: !root.modal-open; icon: "shuffle"; label: "Shuffle folder"; active: root.shuffle; clicked => { root.transport("shuffle"); } }
+                ToolButton { enabled: !root.modal-open; icon: "repeat"; label: "Repeat folder"; active: root.repeat; clicked => { root.transport("repeat"); } }
                 Separator {}
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "up"; label: "Parent folder · Alt+Up"; clicked => { root.transport("up"); } }
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "home"; label: "Music folder"; clicked => { root.transport("home"); } }
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "refresh"; label: "Refresh · F5"; clicked => { root.transport("refresh"); } }
-                ToolButton { enabled: !root.loading && !root.playlist-dialog-visible; icon: "save"; label: "Save playlist"; clicked => { root.show-playlist-dialog(); } }
+                ToolButton { enabled: !root.modal-open; icon: "up"; label: "Parent folder · Alt+Up"; clicked => { root.transport("up"); } }
+                ToolButton { enabled: !root.modal-open; icon: "home"; label: "Music folder"; clicked => { root.transport("home"); } }
+                ToolButton { enabled: !root.modal-open; icon: "refresh"; label: "Refresh · F5"; clicked => { root.transport("refresh"); } }
+                ToolButton { enabled: !root.loading && !root.modal-open; icon: "save"; label: "Save playlist"; clicked => { root.show-playlist-dialog(); } }
                 Separator {}
-                ToolButton { enabled: !root.playlist-dialog-visible; icon: "sun"; label: "Light / dark appearance"; clicked => { root.theme-changed(); } }
+                ToolButton { enabled: !root.modal-open; icon: "sun"; label: "Light / dark appearance"; clicked => { root.theme-changed(); } }
                 Rectangle { horizontal-stretch: 1; }
-                Text { text: "Didi2"; color: Palette.muted; font-weight: 600; font-size: 14px; vertical-alignment: center; }
-                Rectangle { width: 6px; }
-                Text { text: "?"; color: Palette.muted; width: 22px; horizontal-alignment: center; vertical-alignment: center;
-                    TouchArea { clicked => { root.help-visible = !root.help-visible; } }
-                }
+                about-button := ToolButton { enabled: !root.modal-open; label: "About"; width: 64px;
+                    clicked => { Palette.hint = ""; root.about-visible = true; } }
             }
         }
         Rectangle { height: 1px; background: Palette.rule; }
@@ -322,8 +378,8 @@ export component AppWindow inherits Window {
         HorizontalLayout {
             height: Palette.address-height; padding-left: 7px; padding-right: 7px; spacing: 7px;
             Icon { name: "folder"; width: 16px; height: 16px; }
-            path-edit := Entry { enabled: !root.playlist-dialog-visible; label: "Folder path"; text <=> root.directory; horizontal-stretch: 1; accepted => { root.navigate(self.text); } }
-            Entry { enabled: !root.playlist-dialog-visible; label: "Filter files"; width: 162px; placeholder-text: "Filter files…"; edited => { root.filter-changed(self.text); } }
+            path-edit := Entry { enabled: !root.modal-open; label: "Folder path"; text <=> root.directory; horizontal-stretch: 1; accepted => { root.navigate(self.text); } }
+            Entry { enabled: !root.modal-open; label: "Filter files"; width: 162px; placeholder-text: "Filter files…"; edited => { root.filter-changed(self.text); } }
         }
         Rectangle { height: 1px; background: Palette.rule; }
         HorizontalLayout {
@@ -442,7 +498,7 @@ export component AppWindow inherits Window {
         }
     }
     keys := FocusScope {
-        enabled: !root.playlist-dialog-visible;
+        enabled: !root.modal-open;
         focus-on-click: false;
         key-pressed(event) => {
             if event.text == " " { root.transport("play"); return accept; }
@@ -502,18 +558,8 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if root.help-visible : Rectangle {
-        background: #00000066;
-        TouchArea { clicked => { root.help-visible = false; } }
-        Rectangle {
-            width: 400px; height: 200px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            background: Palette.paper; border-radius: Palette.control-radius; border-width: 1px; border-color: Palette.rule;
-            VerticalLayout {
-                padding: 20px; spacing: 8px;
-                Text { text: "Didi2 · Directory player"; color: Palette.ink; font-size: 18px; font-weight: 600; }
-                Text { text: "Double-click a file to play. Enter a folder path above.\n\nSpace   Play / pause       Esc   Stop\n↑ / ↓   Select a file         Enter   Play selection\n← / →   Seek 5 seconds   Alt+↑   Parent folder\nF5   Refresh       Click a column heading to sort"; color: Palette.ink; font-size: 12px; }
-                Text { text: "Click anywhere to close"; color: Palette.muted; font-size: 11px; }
-            }
-        }
+    if root.about-visible : AboutDialog {
+        version: root.app-version;
+        dismissed => { root.about-visible = false; }
     }
 }

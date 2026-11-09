@@ -630,6 +630,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     slint::platform::set_platform(Box::new(backend))?;
     let ui = AppWindow::new()?;
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     ui.global::<Palette>().set_desktop(desktop_style);
     if let Some(dark) = settings.dark {
         ui.global::<Palette>().set_follow_system(false);
