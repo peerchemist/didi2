@@ -34,12 +34,6 @@ This builds an optimized release for your Mac, bundles the executable and [origi
 
 Use `./scripts/macos.sh build` to create only `dist/Didi2.app`, or `./scripts/macos.sh dmg` to create a DMG with the app and an Applications shortcut. Add `--universal` to either command to build for both Intel and Apple Silicon; otherwise only your Rust toolchain's native architecture is built. GitHub Actions uses the same script for its universal DMG. Local builds require no Apple developer account or notarization credentials.
 
-## Downloadable builds
-
-GitHub Actions builds Windows x86_64 (`.exe`), Linux x86_64 (a single executable), and a universal macOS `.dmg` containing `Didi2.app` for Intel and Apple Silicon. Each platform has its own workflow (`build-windows.yml`, `build-linux.yml`, `build-macos.yml`) and can be run independently with **Run workflow**. **Desktop builds** (`ci.yml`) runs all three on pushes, pull requests, or manually. Download files from the selected workflow's artifacts. Pushing a version tag matching `Cargo.toml`, such as `v0.2.0`, publishes all three builds through the separate `release.yml` workflow.
-
-The Windows executable includes the C runtime and opens without a console window. The Linux binary requires a Wayland session, is built on Ubuntu 22.04 and uses system libraries for audio, fonts and desktop integration; run `chmod +x didi2-*-linux-x86_64` after downloading it. The macOS disk image supports macOS 11 or later; open it and drag Didi2 to Applications. The app is ad-hoc signed and is not Apple-notarized, so macOS may require approval in Privacy & Security on first launch.
-
 ## Controls
 
 Browse folders on the left and double-click a track to play it. Use the toolbar for transport, shuffle, repeat and theme controls. The address field opens a folder; the filter field searches filenames. Click column headings to sort.
