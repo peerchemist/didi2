@@ -753,7 +753,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         settings::config_directory().map(|directory| directory.join("playlists")),
         notify.clone(),
     );
-    let (audio, snapshots) = audio::worker(notify.clone());
+    let (audio, snapshots, audio_thread) = audio::worker(notify.clone());
     audio.send(audio::Command::Volume(settings.volume))?;
     let app = Rc::new(RefCell::new(App {
         settings,
@@ -933,7 +933,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             shuffle: state.settings.shuffle,
         });
     });
-    ui.run()?;
+    let run_result = ui.run();
+    app.borrow().audio.send(audio::Command::Shutdown).ok();
+    audio_thread.join().ok();
+    run_result?;
     if !no_session {
         let window = ui.window();
         let mut state = app.borrow_mut();

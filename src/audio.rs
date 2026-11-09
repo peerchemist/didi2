@@ -12,6 +12,7 @@ pub enum Command {
     Stop(u64),
     Seek(f64),
     Volume(f32),
+    Shutdown,
 }
 
 #[derive(Clone, Default)]
@@ -28,10 +29,14 @@ pub struct Snapshot {
 
 pub fn worker(
     notify: impl Fn() + Send + 'static,
-) -> (mpsc::Sender<Command>, mpsc::Receiver<Snapshot>) {
+) -> (
+    mpsc::Sender<Command>,
+    mpsc::Receiver<Snapshot>,
+    thread::JoinHandle<()>,
+) {
     let (tx, rx) = mpsc::channel();
     let (snap_tx, snap_rx) = mpsc::sync_channel(1);
-    thread::Builder::new()
+    let handle = thread::Builder::new()
         .name("audio-control".into())
         .spawn(move || {
             // Open the audio device only on first playback, so browsing works without a device.
@@ -128,6 +133,7 @@ pub fn worker(
                             p.set_volume(volume);
                         }
                     }
+                    Ok(Command::Shutdown) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => (),
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -136,14 +142,15 @@ pub fn worker(
                     snapshot.ended = p.empty();
                     snapshot.playing = !snapshot.ended && !p.is_paused();
                 }
-                // Only the control thread waits for the UI; audio keeps playing.
-                if snap_tx.send(snapshot.clone()).is_err() {
-                    break;
+                // A stale UI snapshot must never prevent transport or shutdown commands.
+                match snap_tx.try_send(snapshot.clone()) {
+                    Ok(()) => notify(),
+                    Err(mpsc::TrySendError::Full(_)) => continue,
+                    Err(mpsc::TrySendError::Disconnected(_)) => break,
                 }
                 snapshot.error = None;
-                notify();
             }
         })
         .expect("start audio worker");
-    (tx, snap_rx)
+    (tx, snap_rx, handle)
 }
