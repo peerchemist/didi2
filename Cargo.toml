@@ -1,6 +1,6 @@
 [package]
 name = "didi2"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 description = "A compact, directory-first music player inspired by 1by1"
 build = "build.rs"
@@ -12,7 +12,6 @@ slint = { version = "=1.18.1", default-features = false, features = [
     "backend-winit-wayland",
     "renderer-software",
 ] }
-# Slint's unstable-winit-030 feature also enables X11; use the same backend directly for theme hooks.
 i-slint-backend-winit = { version = "=1.18.1", default-features = false }
 rodio = { version = "0.23", default-features = false, features = [
     "playback",
