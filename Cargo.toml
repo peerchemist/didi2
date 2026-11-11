@@ -1,15 +1,27 @@
 [package]
 name = "didi2"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 description = "A compact, directory-first music player inspired by 1by1"
 build = "build.rs"
 
 [dependencies]
-slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-18", "backend-winit-wayland", "renderer-software"] }
+slint = { version = "=1.18.1", default-features = false, features = [
+    "std",
+    "compat-1-18",
+    "backend-winit-wayland",
+    "renderer-software",
+] }
 # Slint's unstable-winit-030 feature also enables X11; use the same backend directly for theme hooks.
 i-slint-backend-winit = { version = "=1.18.1", default-features = false }
-rodio = { version = "0.23", default-features = false, features = ["playback", "mp3", "flac", "vorbis", "wav", "mp4"] }
+rodio = { version = "0.23", default-features = false, features = [
+    "playback",
+    "mp3",
+    "flac",
+    "vorbis",
+    "wav",
+    "mp4",
+] }
 dirs = "6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -21,7 +33,9 @@ default = ["media-controls"]
 media-controls = ["dep:souvlaki"]
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-souvlaki = { version = "=0.9.3", optional = true, default-features = false, features = ["use_dbus"] }
+souvlaki = { version = "=0.9.3", optional = true, default-features = false, features = [
+    "use_dbus",
+] }
 
 [build-dependencies]
 slint-build = "=1.18.1"
