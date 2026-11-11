@@ -1,0 +1,59 @@
+import { Palette as WidgetPalette } from "std-widgets.slint";
+
+export enum DesktopStyle { classic, macos, adwaita, breeze }
+
+export global Palette {
+    in-out property <DesktopStyle> desktop: DesktopStyle.classic;
+    in-out property <bool> follow-system: true;
+    in-out property <bool> manual-dark: false;
+    out property <bool> dark: follow-system ? WidgetPalette.color-scheme == ColorScheme.dark : manual-dark;
+    in-out property <string> hint;
+    out property <bool> classic: desktop == DesktopStyle.classic;
+    property <bool> mac: desktop == DesktopStyle.macos;
+    property <bool> gnome: desktop == DesktopStyle.adwaita;
+    property <bool> kde: desktop == DesktopStyle.breeze;
+
+    function sync-widget-colors() {
+        if !follow-system {
+            WidgetPalette.color-scheme = manual-dark ? ColorScheme.dark : ColorScheme.light;
+        }
+    }
+    changed follow-system => { sync-widget-colors(); }
+    changed manual-dark => { sync-widget-colors(); }
+
+    out property <color> chrome: dark ? (mac ? #282828 : gnome ? #242424 : kde ? #202326 : #252525)
+        : (mac ? #f5f5f7 : gnome ? #fafafa : kde ? #eff0f1 : #f1f1f1);
+    out property <color> paper: dark ? (kde ? #141618 : #1e1e1e) : #ffffff;
+    out property <color> sidebar: dark ? (mac ? #2c2c2e : gnome ? #303030 : kde ? #292c30 : paper)
+        : (mac ? #eeeef0 : gnome ? #ebebeb : kde ? #f7f7f7 : paper);
+    out property <color> header: dark ? (gnome ? #303030 : chrome) : (gnome ? #f2f2f2 : chrome);
+    out property <color> ink: dark ? (gnome ? #ffffff : kde ? #fcfcfc : #eeeeee)
+        : (mac ? #1d1d1f : gnome ? #2e3436 : kde ? #232629 : #303030);
+    out property <color> muted: dark ? #a5a5aa : (kde ? #707d8a : #707075);
+    out property <color> rule: dark ? (mac ? #3a3a3d : gnome ? #3b3b3b : kde ? #383e44 : #3b3b3b)
+        : (mac ? #dedee3 : gnome ? #e0e0e0 : kde ? #d7dade : #dedede);
+    out property <color> accent: mac ? (dark ? #0a84ff : #006bd6)
+        : gnome ? (dark ? #78aeed : #1c71d8) : kde ? (dark ? #6ab9e3 : #2980b9) : (dark ? #44c6ee : #2378ae);
+    out property <color> selection: classic ? (dark ? #174d62 : #d6e9f8)
+        : mac ? (dark ? #0a64cb : #0867d4) : gnome ? #3584e4 : #3daee9;
+    out property <color> selected-text: classic ? ink : #ffffff;
+    out property <color> selected-muted: classic ? muted : #ffffffcc;
+    out property <color> hover: dark ? #ffffff0d : #00000008;
+    out property <color> alternate-row: classic || gnome ? transparent : (dark ? #ffffff04 : #00000003);
+    out property <color> button: dark ? #ffffff0d : #ffffffcc;
+    out property <color> button-active: dark ? #ffffff1f : #0000000c;
+    out property <color> folder-stroke: classic ? #ba9639 : (dark ? #8ac6f0 : #4798ce);
+    out property <color> folder-fill: classic ? #e8cf82 : (dark ? #4a83ad : #abd8f5);
+    out property <color> player-background: classic ? #303030 : (dark ? (gnome ? #303030 : #292c30) : paper);
+    out property <color> player-ink: classic ? #f5f5f5 : ink;
+    out property <color> player-muted: classic ? #a7a7a7 : muted;
+    out property <color> player-accent: classic ? #acd1e7 : accent;
+    out property <length> control-radius: mac ? 6px : gnome ? 9px : kde ? 3px : 0px;
+    out property <length> row-radius: mac ? 5px : gnome ? 6px : kde ? 2px : 0px;
+    out property <length> row-inset: classic ? 0px : 5px;
+    out property <length> row-height: gnome ? 28px : mac ? 25px : kde ? 24px : 23px;
+    out property <length> toolbar-height: gnome ? 42px : mac ? 40px : 36px;
+    out property <length> address-height: gnome ? 38px : 34px;
+    out property <length> font-size: gnome ? 13px : 12px;
+    out property <int> header-weight: classic ? 400 : 600;
+}

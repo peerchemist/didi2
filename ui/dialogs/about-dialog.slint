@@ -1,0 +1,120 @@
+import { Palette } from "../theme.slint";
+import { ToolButton } from "../widgets/tool-button.slint";
+
+export component AboutDialog inherits Rectangle {
+    in property <string> version;
+    callback dismissed;
+    background: #00000066;
+    init => { close-button.focus(); }
+    TouchArea {
+        clicked => { root.dismissed(); }
+    }
+
+    FocusScope {
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape { root.dismissed(); return accept; }
+            return reject;
+        }
+        Rectangle {
+            width: min(440px, parent.width - 32px);
+            height: 280px;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Palette.paper;
+            border-radius: Palette.classic ? 0px : 12px;
+            border-width: 1px;
+            border-color: Palette.rule;
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 20px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    Text {
+                        text: "Didi2";
+                        color: Palette.ink;
+                        font-size: 22px;
+                        font-weight: 600;
+                    }
+
+                    Text {
+                        text: "Version " + root.version;
+                        color: Palette.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                Text {
+                    text: "Your folders. Your music.\nA compact directory music player.";
+                    color: Palette.muted;
+                    font-size: 12px;
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.rule;
+                }
+
+                Text {
+                    text: "Keyboard shortcuts";
+                    color: Palette.ink;
+                    font-size: 12px;
+                    font-weight: 600;
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: "Space\nEsc\n↑ / ↓\nEnter";
+                        color: Palette.muted;
+                        font-size: 12px;
+                        horizontal-stretch: 0;
+                    }
+
+                    Text {
+                        text: "Play / pause\nStop\nSelect a file\nPlay selection";
+                        color: Palette.ink;
+                        font-size: 12px;
+                    }
+
+                    Text {
+                        text: "← / →\nAlt+↑\nF5";
+                        color: Palette.muted;
+                        font-size: 12px;
+                        horizontal-stretch: 0;
+                    }
+
+                    Text {
+                        text: "Seek 5 seconds\nParent folder\nRefresh";
+                        color: Palette.ink;
+                        font-size: 12px;
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text {
+                        text: "Double-click a file to play.\nClick a column heading to sort.";
+                        color: Palette.muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+
+                    close-button := ToolButton {
+                        label: "Close";
+                        prominent: true;
+                        clicked => { root.dismissed(); }
+                    }
+                }
+            }
+        }
+    }
+}

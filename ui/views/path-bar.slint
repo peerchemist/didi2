@@ -1,0 +1,53 @@
+import { Palette } from "../theme.slint";
+import { Entry } from "../widgets/entry.slint";
+import { Icon } from "../widgets/icon.slint";
+
+export component PathBar inherits Rectangle {
+    in-out property <string> directory;
+    in property <bool> enabled: true;
+    in property <bool> completion-active: false;
+    callback edited(string);
+    callback accepted(string);
+    callback completion-key(string);
+    callback filter-changed(string);
+
+    height: Palette.address-height;
+    horizontal-stretch: 1;
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        spacing: 11px;
+        Rectangle {
+            width: 16px;
+            horizontal-stretch: 0;
+
+            Icon {
+                name: "folder";
+                width: 16px;
+                height: 16px;
+                y: (parent.height - self.height) / 2;
+            }
+        }
+
+        Entry {
+            enabled: root.enabled;
+            completion-enabled: true;
+            completion-active: root.completion-active;
+            label: "Folder path";
+            text <=> root.directory;
+            horizontal-stretch: 1;
+            edited(value) => { root.edited(value); }
+            accepted => { root.accepted(self.text); }
+            completion-key(key) => { root.completion-key(key); }
+        }
+
+        Entry {
+            enabled: root.enabled;
+            label: "Filter files";
+            width: 162px;
+            placeholder-text: "Filter files…";
+            edited => { root.filter-changed(self.text); }
+        }
+    }
+}

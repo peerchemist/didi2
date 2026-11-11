@@ -1,0 +1,125 @@
+import { Palette } from "../theme.slint";
+import { ToolButton, Separator } from "../widgets/tool-button.slint";
+
+export component Toolbar inherits Rectangle {
+    in property <bool> modal-open: false;
+    in property <bool> playing: false;
+    in property <bool> loading: false;
+    in property <bool> shuffle: false;
+    in property <bool> repeat: false;
+    in property <bool> about-visible: false;
+    callback transport(string);
+    callback save-playlist-requested;
+    callback theme-changed;
+    callback about-requested;
+
+    height: Palette.toolbar-height;
+    changed about-visible => {
+        if !about-visible { about-button.focus(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 3px;
+        padding-top: (Palette.toolbar-height - 30px) / 2;
+        padding-bottom: (Palette.toolbar-height - 30px) / 2;
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: root.playing ? "pause" : "play";
+            prominent: true;
+            label: "Play / pause · Space";
+            active: root.playing;
+            clicked => { root.transport("play"); }
+        }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "stop";
+            label: "Stop · Esc";
+            clicked => { root.transport("stop"); }
+        }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "previous";
+            label: "Previous track";
+            clicked => { root.transport("previous"); }
+        }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "next";
+            label: "Next track";
+            clicked => { root.transport("next"); }
+        }
+
+        Separator { }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "shuffle";
+            label: "Shuffle folder";
+            active: root.shuffle;
+            clicked => { root.transport("shuffle"); }
+        }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "repeat";
+            label: "Repeat folder";
+            active: root.repeat;
+            clicked => { root.transport("repeat"); }
+        }
+
+        Separator { }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "up";
+            label: "Parent folder · Alt+Up";
+            clicked => { root.transport("up"); }
+        }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "home";
+            label: "Music folder";
+            clicked => { root.transport("home"); }
+        }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "refresh";
+            label: "Refresh · F5";
+            clicked => { root.transport("refresh"); }
+        }
+
+        ToolButton {
+            enabled: !root.loading && !root.modal-open;
+            icon: "save";
+            label: "Save playlist";
+            clicked => { root.save-playlist-requested(); }
+        }
+
+        Separator { }
+
+        ToolButton {
+            enabled: !root.modal-open;
+            icon: "sun";
+            label: "Light / dark appearance";
+            clicked => { root.theme-changed(); }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        about-button := ToolButton {
+            enabled: !root.modal-open;
+            label: "About";
+            width: 64px;
+            clicked => { Palette.hint = ""; root.about-requested(); }
+        }
+    }
+}

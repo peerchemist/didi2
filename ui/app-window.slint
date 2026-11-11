@@ -1,0 +1,271 @@
+import { Palette } from "theme.slint";
+import { FolderRow, TrackRow, PathSuggestion } from "models.slint";
+import { Toolbar } from "views/toolbar.slint";
+import { PathBar } from "views/path-bar.slint";
+import { PathSuggestions } from "views/path-suggestions.slint";
+import { FolderSidebar } from "views/folder-sidebar.slint";
+import { TrackList } from "views/track-list.slint";
+import { Player } from "views/player.slint";
+import { StatusBar } from "views/status-bar.slint";
+import { Icon } from "widgets/icon.slint";
+import { Scrubber } from "widgets/scrubber.slint";
+import { PlaylistDialog } from "dialogs/playlist-dialog.slint";
+import { AboutDialog } from "dialogs/about-dialog.slint";
+
+export component AppWindow inherits Window {
+    title: "Didi2";
+    preferred-width: 840px;
+    preferred-height: 460px;
+    min-width: 660px;
+    min-height: 310px;
+    background: Palette.chrome;
+    default-font-size: Palette.font-size;
+    forward-focus: keys;
+    in property <[FolderRow]> folders;
+    in property <[TrackRow]> tracks;
+    in property <[PathSuggestion]> path-suggestions;
+    in-out property <string> directory;
+    in-out property <int> selected: -1;
+    in-out property <int> folder-cursor: -1;
+    in property <string> track-title: "Didi2 · Directory player";
+    in property <string> track-detail: "Your files. Your music.";
+    in property <string> elapsed: "0'00";
+    in property <string> duration: "0'00";
+    in property <string> counter: "";
+    in property <string> status: "Choose a directory to get started";
+    in property <string> audio-info: "";
+    in property <float> progress: 0;
+    in property <float> volume: 0.7;
+    in property <bool> can-seek: false;
+    in property <bool> playing: false;
+    in property <bool> shuffle: false;
+    in property <bool> repeat: false;
+    in property <bool> loading: false;
+    in property <string> empty-message: "No audio files in this view.";
+    in property <string> playlist-default-name;
+    in property <bool> editing-playlist: false;
+    in property <bool> show-modified: true;
+    in-out property <bool> playlist-dialog-visible: false;
+    in-out property <string> playlist-name;
+    in-out property <string> playlist-error;
+    in property <string> app-version;
+    in-out property <bool> about-visible: false;
+    property <bool> modal-open: playlist-dialog-visible || about-visible;
+    property <bool> path-suggestions-visible: false;
+    property <int> path-suggestion-selected: 0;
+    property <length> sidebar-width: 214px;
+    callback transport(string);
+    callback navigate(string);
+    callback complete-path(string);
+    callback folder-type(string) -> int;
+    callback folder-selected(int);
+    callback folder-toggled(int);
+    callback save-playlist(string);
+    callback track-activated(int);
+    callback filter-changed(string);
+    callback sort-by(string);
+    callback seek(float);
+    callback volume-changed(float);
+    callback theme-changed;
+    callback process-events;
+    changed playlist-dialog-visible => {
+        if !playlist-dialog-visible { keys.focus(); }
+    }
+    public function show-playlist-dialog() {
+        playlist-name = playlist-default-name;
+        playlist-error = "";
+        about-visible = false;
+        playlist-dialog-visible = true;
+    }
+    function choose-path-suggestion(navigate: bool) {
+        if path-suggestion-selected >= 0 && path-suggestion-selected < path-suggestions.length {
+            directory = path-suggestions[path-suggestion-selected].path;
+            path-suggestions-visible = false;
+            if navigate { root.navigate(directory); }
+        }
+    }
+
+    VerticalLayout {
+        spacing: 0;
+        padding: 0;
+        // The transport is deliberately as compact as the original desktop toolbar.
+        Toolbar {
+            modal-open: root.modal-open;
+            playing: root.playing;
+            loading: root.loading;
+            shuffle: root.shuffle;
+            repeat: root.repeat;
+            about-visible: root.about-visible;
+            transport(command) => { root.transport(command); }
+            save-playlist-requested => { root.show-playlist-dialog(); }
+            theme-changed => { root.theme-changed(); }
+            about-requested => { root.about-visible = true; }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Palette.rule;
+        }
+
+        HorizontalLayout {
+            height: 23px;
+            padding-left: 7px;
+            padding-right: 9px;
+            spacing: 12px;
+            Scrubber {
+                value: root.progress;
+                enabled: root.can-seek;
+                label: "Track position";
+                horizontal-stretch: 1;
+                changed(v) => { root.seek(v); }
+            }
+
+            Icon {
+                name: "volume";
+                width: 14px;
+                height: 14px;
+            }
+
+            Scrubber {
+                width: 108px;
+                value: root.volume;
+                label: "Volume";
+                changed(v) => { root.volume-changed(v); }
+            }
+        }
+
+        PathBar {
+            directory <=> root.directory;
+            enabled: !root.modal-open;
+            completion-active: root.path-suggestions-visible && root.path-suggestions.length > 0;
+            edited(value) => {
+                root.path-suggestion-selected = 0;
+                root.path-suggestions-visible = true;
+                root.complete-path(value);
+            }
+            accepted(value) => {
+                if root.path-suggestions-visible && root.path-suggestions.length > 0 {
+                    root.choose-path-suggestion(true);
+                } else {
+                    root.navigate(value);
+                }
+            }
+            completion-key(key) => {
+                if key == "dismiss" { root.path-suggestions-visible = false; }
+                else if key == "complete" && root.path-suggestions-visible { root.choose-path-suggestion(false); }
+                else if key == "down" && root.path-suggestions-visible {
+                    root.path-suggestion-selected = min(root.path-suggestions.length - 1, root.path-suggestion-selected + 1);
+                } else if key == "up" && root.path-suggestions-visible {
+                    root.path-suggestion-selected = max(0, root.path-suggestion-selected - 1);
+                }
+            }
+            filter-changed(value) => { root.filter-changed(value); }
+        }
+
+        Rectangle {
+            height: 4px;
+            background: Palette.paper;
+        }
+
+        HorizontalLayout {
+            spacing: 0;
+            FolderSidebar {
+                width: root.sidebar-width;
+                folders: root.folders;
+                cursor <=> root.folder-cursor;
+                folder-type(value) => { return root.folder-type(value); }
+                folder-selected(index) => { root.folder-selected(index); }
+                folder-toggled(index) => { root.folder-toggled(index); }
+            }
+
+            Rectangle {
+                width: 4px;
+                background: Palette.chrome;
+                TouchArea {
+                    mouse-cursor: col-resize;
+                    property <length> start;
+                    pointer-event(event) => { if event.kind == PointerEventKind.down { self.start = self.mouse-x; } }
+                    moved => { if self.pressed { root.sidebar-width = max(130px, min(root.width * 0.45, root.sidebar-width + self.mouse-x - self.start)); } }
+                }
+            }
+
+            TrackList {
+                tracks: root.tracks;
+                selected <=> root.selected;
+                show-modified: root.show-modified;
+                loading: root.loading;
+                empty-message: root.empty-message;
+                track-activated(index) => { root.track-activated(index); }
+                sort-by(column) => { root.sort-by(column); }
+                focus-requested => { keys.focus(); }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Palette.rule;
+        }
+
+        Player {
+            track-title: root.track-title;
+            track-detail: root.track-detail;
+            elapsed: root.elapsed;
+            duration: root.duration;
+            counter: root.counter;
+            playing: root.playing;
+        }
+
+        StatusBar {
+            status: root.status;
+            audio-info: root.audio-info;
+            shuffle: root.shuffle;
+            repeat: root.repeat;
+        }
+    }
+
+    PathSuggestions {
+        visible: root.path-suggestions-visible && root.path-suggestions.length > 0 && !root.modal-open;
+        x: 30px;
+        y: Palette.toolbar-height + 1px + 23px + Palette.address-height;
+        width: root.width - 206px;
+        suggestions: root.path-suggestions;
+        selected <=> root.path-suggestion-selected;
+        activated(index) => {
+            root.path-suggestion-selected = index;
+            root.choose-path-suggestion(true);
+        }
+    }
+
+    keys := FocusScope {
+        enabled: !root.modal-open;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " { root.transport("play"); return accept; }
+            if event.text == Key.Escape { root.transport("stop"); return accept; }
+            if event.text == Key.Return { root.track-activated(root.selected); return accept; }
+            if event.text == Key.F5 { root.transport("refresh"); return accept; }
+            if event.text == Key.UpArrow && event.modifiers.alt { root.transport("up"); return accept; }
+            if event.text == Key.UpArrow { root.selected = max(0, root.selected - 1); return accept; }
+            if event.text == Key.DownArrow { root.selected = min(root.tracks.length - 1, root.selected + 1); return accept; }
+            if event.text == Key.RightArrow { root.transport("forward"); return accept; }
+            if event.text == Key.LeftArrow { root.transport("backward"); return accept; }
+            return reject;
+        }
+    }
+
+    PlaylistDialog {
+        visible: root.playlist-dialog-visible;
+        track-count: root.tracks.length;
+        loading: root.loading;
+        editing-playlist: root.editing-playlist;
+        playlist-name <=> root.playlist-name;
+        playlist-error: root.playlist-error;
+        save-requested(name) => { root.save-playlist(name); }
+        dismissed => { root.playlist-dialog-visible = false; }
+    }
+
+    if root.about-visible: AboutDialog {
+        version: root.app-version;
+        dismissed => { root.about-visible = false; }
+    }
+}

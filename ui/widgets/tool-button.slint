@@ -1,0 +1,61 @@
+import { Palette } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+export component ToolButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> prominent: false;
+    in property <bool> enabled: true;
+    property <bool> primary: prominent;
+    property <color> icon-color: !enabled ? Palette.muted : primary ? #ffffff : active ? Palette.accent : Palette.ink;
+    property <bool> hovered: touch.has-hover;
+    changed hovered => { Palette.hint = root.hovered ? root.label : ""; }
+    callback clicked;
+    width: icon.is-empty ? 92px : 31px;
+    height: 30px;
+    border-radius: primary && !icon.is-empty ? 15px : Palette.control-radius;
+    background: primary ? (touch.pressed ? Palette.accent.darker(15%) : touch.has-hover ? Palette.accent.brighter(8%) : Palette.accent)
+        : touch.pressed || active ? Palette.button-active : touch.has-hover ? Palette.hover : icon.is-empty ? Palette.button : transparent;
+    border-width: focus.has-focus || icon.is-empty || (active && Palette.classic) ? 1px : 0px;
+    border-color: focus.has-focus || !icon.is-empty ? Palette.accent : Palette.rule;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: focus;
+    Icon {
+        visible: !root.icon.is-empty;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        stroke: root.icon-color;
+    }
+
+    Text {
+        visible: root.icon.is-empty;
+        text: root.label;
+        color: root.icon-color;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { focus.focus(); root.clicked(); }
+    }
+}
+
+export component Separator inherits Rectangle {
+    width: 1px;
+    height: 16px;
+    background: Palette.rule;
+}

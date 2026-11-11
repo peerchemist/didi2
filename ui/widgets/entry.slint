@@ -1,0 +1,110 @@
+import { Palette, DesktopStyle } from "../theme.slint";
+
+export component Entry inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder-text;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> completion-enabled: false;
+    in property <bool> completion-active: false;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(string);
+    callback edited(string);
+    callback completion-key(string);
+    min-width: 80px;
+    min-height: 26px;
+    preferred-height: Palette.desktop == DesktopStyle.adwaita ? 32px : 28px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: Palette.control-radius;
+    background: Palette.dark ? #ffffff0c : Palette.paper;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Palette.accent : Palette.rule;
+    forward-focus: input;
+    Rectangle {
+        x: 8px;
+        width: max(1px, parent.width - 16px);
+        height: parent.height;
+        clip: true;
+        Text {
+            width: 100%;
+            height: 100%;
+            vertical-alignment: center;
+            text: root.text.is-empty && input.preedit-text.is-empty ? root.placeholder-text : "";
+            color: Palette.muted;
+            accessible-role: none;
+        }
+
+        ContextMenuArea {
+            enabled: root.enabled;
+            Menu {
+                MenuItem {
+                    title: "Undo";
+                    activated => { input.undo(); }
+                }
+
+                MenuItem {
+                    title: "Redo";
+                    activated => { input.redo(); }
+                }
+
+                MenuSeparator { }
+
+                MenuItem {
+                    title: "Cut";
+                    activated => { input.cut(); }
+                }
+
+                MenuItem {
+                    title: "Copy";
+                    activated => { input.copy(); }
+                }
+
+                MenuItem {
+                    title: "Paste";
+                    activated => { input.paste(); }
+                }
+
+                MenuSeparator { }
+
+                MenuItem {
+                    title: "Select All";
+                    activated => { input.select-all(); }
+                }
+            }
+
+            input := TextInput {
+                property <length> cursor-shift;
+                x: min(0px, max(parent.width - self.width - 1px, cursor-shift));
+                width: max(parent.width - 1px, self.preferred-width);
+                height: 100%;
+                text <=> root.text;
+                color: Palette.ink;
+                selection-background-color: Palette.selection;
+                selection-foreground-color: Palette.selected-text;
+                vertical-alignment: center;
+                single-line: true;
+                enabled: root.enabled;
+                accessible-label: root.label;
+                accessible-placeholder-text: root.placeholder-text;
+                accepted => { root.accepted(self.text); }
+                edited => { root.edited(self.text); }
+                key-pressed(event) => {
+                    if !root.completion-enabled || !root.completion-active { return reject; }
+                    if event.text == Key.DownArrow { root.completion-key("down"); return accept; }
+                    if event.text == Key.UpArrow { root.completion-key("up"); return accept; }
+                    if event.text == Key.Tab { root.completion-key("complete"); return accept; }
+                    if event.text == Key.Escape { root.completion-key("dismiss"); return accept; }
+                    return reject;
+                }
+                cursor-position-changed(cursor) => {
+                    if cursor.x + self.x < 0px {
+                        cursor-shift = -cursor.x;
+                    } else if cursor.x + self.x > parent.width - 2px {
+                        cursor-shift = parent.width - 2px - cursor.x;
+                    }
+                }
+            }
+        }
+    }
+}

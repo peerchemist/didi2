@@ -1,0 +1,179 @@
+import { ListView } from "std-widgets.slint";
+import { Palette } from "../theme.slint";
+import { TrackRow } from "../models.slint";
+
+export component TrackList inherits Rectangle {
+    in property <[TrackRow]> tracks;
+    in-out property <int> selected: -1;
+    in property <bool> show-modified: true;
+    in property <bool> loading: false;
+    in property <string> empty-message: "No audio files in this view.";
+    callback track-activated(int);
+    callback sort-by(string);
+    callback focus-requested;
+
+    background: Palette.paper;
+    horizontal-stretch: 1;
+    changed selected => {
+        if root.selected >= 0 { root.reveal-selection(); }
+    }
+
+    function reveal-selection() {
+        if root.selected * Palette.row-height + file-list.content-y < 0px {
+            file-list.content-y = -root.selected * Palette.row-height;
+        }
+        if (root.selected + 1) * Palette.row-height + file-list.content-y > file-list.visible-height {
+            file-list.content-y = file-list.visible-height - (root.selected + 1) * Palette.row-height;
+        }
+    }
+
+    VerticalLayout {
+        spacing: 0;
+        Rectangle {
+            height: 25px;
+            background: Palette.header;
+            HorizontalLayout {
+                spacing: 0;
+                Text {
+                    text: "  Filename ↕";
+                    color: Palette.muted;
+                    font-size: 11px;
+                    font-weight: Palette.header-weight;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    TouchArea {
+                        clicked => { root.sort-by("name"); }
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    background: Palette.rule;
+                }
+
+                Text {
+                    width: 73px;
+                    text: "Size";
+                    color: Palette.muted;
+                    font-size: 11px;
+                    font-weight: Palette.header-weight;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    TouchArea {
+                        clicked => { root.sort-by("size"); }
+                    }
+                }
+
+                Rectangle {
+                    width: 1px;
+                    background: Palette.rule;
+                }
+
+                Text {
+                    width: 46px;
+                    text: "Type";
+                    color: Palette.muted;
+                    font-size: 11px;
+                    font-weight: Palette.header-weight;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    TouchArea {
+                        clicked => { root.sort-by("type"); }
+                    }
+                }
+
+                if root.show-modified: Rectangle {
+                    width: 1px;
+                    background: Palette.rule;
+                }
+                if root.show-modified: Text {
+                    width: 105px;
+                    text: "Modified (UTC)";
+                    color: Palette.muted;
+                    font-weight: Palette.header-weight;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    font-size: 11px;
+                    TouchArea {
+                        clicked => { root.sort-by("modified"); }
+                    }
+                }
+            }
+        }
+
+        file-list := ListView {
+            for track[index] in root.tracks: Rectangle {
+                height: Palette.row-height;
+                background: mod(index, 2) == 1 ? Palette.alternate-row : transparent;
+                Rectangle {
+                    x: Palette.row-inset;
+                    y: 1px;
+                    width: parent.width - 2 * Palette.row-inset;
+                    height: parent.height - 2px;
+                    border-radius: Palette.row-radius;
+                    background: root.selected == index ? Palette.selection : row-touch.has-hover ? Palette.hover : transparent;
+                }
+
+                HorizontalLayout {
+                    spacing: 0;
+                    padding-left: 6px;
+                    Text {
+                        width: 17px;
+                        text: track.playing ? "▸" : "♪";
+                        color: root.selected == index ? Palette.selected-muted : track.playing ? Palette.accent : Palette.muted;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: track.name;
+                        color: root.selected == index ? Palette.selected-text : track.playing ? Palette.accent : Palette.ink;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        width: 74px;
+                        text: track.size;
+                        color: root.selected == index ? Palette.selected-muted : Palette.muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        width: 47px;
+                        text: track.kind;
+                        color: root.selected == index ? Palette.selected-muted : Palette.muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    if root.show-modified: Text {
+                        width: 106px;
+                        text: track.modified;
+                        color: root.selected == index ? Palette.selected-muted : Palette.muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        font-size: 11px;
+                    }
+                }
+
+                row-touch := TouchArea {
+                    clicked => { root.selected = index; root.focus-requested(); }
+                    double-clicked => { root.track-activated(index); }
+                }
+            }
+        }
+    }
+
+    if root.tracks.length == 0: Text {
+        x: 20px;
+        y: 50px;
+        width: parent.width - 40px;
+        height: parent.height - 75px;
+        text: root.loading ? "Reading view…" : root.empty-message;
+        color: Palette.muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

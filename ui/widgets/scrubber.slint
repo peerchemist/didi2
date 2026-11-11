@@ -1,0 +1,46 @@
+import { Palette } from "../theme.slint";
+
+export component Scrubber inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback changed(float);
+    height: 17px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(value * 100);
+    Rectangle {
+        x: 0;
+        y: 7px;
+        width: parent.width;
+        height: 3px;
+        border-radius: Palette.classic ? 0px : 2px;
+        background: Palette.rule;
+    }
+
+    Rectangle {
+        x: 0;
+        y: 7px;
+        width: max(0px, min(parent.width, parent.width * root.value));
+        height: 3px;
+        border-radius: Palette.classic ? 0px : 2px;
+        background: Palette.accent;
+    }
+
+    Rectangle {
+        width: Palette.classic ? 5px : 12px;
+        height: Palette.classic ? 11px : 12px;
+        x: max(0px, min(parent.width - self.width, (parent.width - self.width) * root.value));
+        y: (parent.height - self.height) / 2;
+        border-radius: Palette.classic ? 0px : 6px;
+        border-width: Palette.classic ? 0px : 1px;
+        border-color: root.enabled ? Palette.accent : Palette.rule;
+        background: root.enabled ? (Palette.classic ? Palette.muted : Palette.paper) : Palette.rule;
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        moved => { if self.pressed { root.changed(max(0, min(1, self.mouse-x / self.width))); } }
+        pointer-event(event) => { if event.kind == PointerEventKind.down { root.changed(max(0, min(1, self.mouse-x / self.width))); } }
+    }
+}

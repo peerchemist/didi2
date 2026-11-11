@@ -1,0 +1,79 @@
+import { Palette } from "../theme.slint";
+import { Icon } from "../widgets/icon.slint";
+
+export component Player inherits Rectangle {
+    in property <string> track-title;
+    in property <string> track-detail;
+    in property <string> elapsed;
+    in property <string> duration;
+    in property <string> counter;
+    in property <bool> playing: false;
+
+    height: 92px;
+    background: Palette.player-background;
+
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 14px;
+        Rectangle {
+            width: 50px;
+            height: 50px;
+            border-radius: Palette.classic ? 0px : 10px;
+            background: Palette.classic ? #ffffff0d : Palette.hover;
+            Icon {
+                x: 12px;
+                y: 12px;
+                width: 26px;
+                height: 26px;
+                name: "music";
+                stroke: root.playing ? Palette.player-accent : Palette.player-muted;
+            }
+        }
+
+        VerticalLayout {
+            spacing: 3px;
+            Text {
+                text: root.track-title;
+                color: Palette.player-ink;
+                font-size: 16px;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+
+            Text {
+                text: root.track-detail;
+                color: Palette.player-muted;
+                font-size: 11px;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                Text {
+                    text: root.elapsed + " / " + root.duration;
+                    color: Palette.player-ink;
+                    font-size: 20px;
+                }
+
+                Text {
+                    text: root.counter;
+                    color: Palette.player-muted;
+                    vertical-alignment: center;
+                    font-size: 12px;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+
+                Text {
+                    text: root.playing ? "Playing" : "Ready / paused";
+                    color: root.playing ? Palette.player-accent : Palette.player-muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

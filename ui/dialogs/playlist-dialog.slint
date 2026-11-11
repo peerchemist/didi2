@@ -1,0 +1,94 @@
+import { Palette } from "../theme.slint";
+import { Entry } from "../widgets/entry.slint";
+import { ToolButton } from "../widgets/tool-button.slint";
+
+export component PlaylistDialog inherits Rectangle {
+    in property <int> track-count;
+    in property <bool> loading: false;
+    in property <bool> editing-playlist: false;
+    in-out property <string> playlist-name;
+    in property <string> playlist-error;
+    callback save-requested(string);
+    callback dismissed;
+    background: #00000066;
+    changed visible => {
+        if self.visible { name-edit.focus(); }
+    }
+    TouchArea { }
+
+    FocusScope {
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && !root.loading {
+                root.dismissed();
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: min(420px, parent.width - 30px);
+            height: 224px;
+            background: Palette.chrome;
+            border-radius: Palette.control-radius;
+            border-width: 1px;
+            border-color: Palette.rule;
+            TouchArea { }
+
+            VerticalLayout {
+                padding: 18px;
+                spacing: 9px;
+                Text {
+                    text: "Save playlist";
+                    color: Palette.ink;
+                    font-size: 18px;
+                    font-weight: 600;
+                }
+
+                Text {
+                    text: "Save the " + root.track-count + " visible files in their current order.";
+                    color: Palette.muted;
+                    font-size: 12px;
+                }
+
+                name-edit := Entry {
+                    enabled: !root.loading;
+                    label: "Playlist name";
+                    placeholder-text: "Playlist name";
+                    text <=> root.playlist-name;
+                    accepted => { if !root.loading && !root.playlist-name.is-empty { root.save-requested(root.playlist-name); } }
+                }
+
+                Text {
+                    text: root.playlist-error != "" ? root.playlist-error : root.editing-playlist
+                        ? "The same name replaces this playlist; a new name saves a copy." : "";
+                    color: root.playlist-error != "" ? #d33a36 : Palette.muted;
+                    wrap: word-wrap;
+                    font-size: 11px;
+                    vertical-stretch: 1;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+
+                    ToolButton {
+                        enabled: !root.loading;
+                        label: "Cancel";
+                        clicked => { root.dismissed(); }
+                    }
+
+                    ToolButton {
+                        enabled: !root.loading && !root.playlist-name.is-empty;
+                        label: "Save";
+                        prominent: true;
+                        clicked => { root.save-requested(root.playlist-name); }
+                    }
+                }
+            }
+        }
+    }
+}
