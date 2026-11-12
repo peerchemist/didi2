@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     echo "Usage: $0 [build|dmg|install] [--universal]"
-    echo "Build Didi2.app, create a DMG, or install into ~/Applications (override with INSTALL_DIR)."
+    echo "Build Didi2.app, create a DMG, or replace the app in /Applications (override with INSTALL_DIR)."
 }
 action=${1:-build}
 if [[ $# -gt 0 ]]; then shift; fi
@@ -79,7 +79,7 @@ case "$action" in
             "$root/dist/didi2-$version-macos-$suffix.dmg"
         ;;
     install)
-        install_dir=${INSTALL_DIR:-"$HOME/Applications"}
+        install_dir=${INSTALL_DIR:-/Applications}
         mkdir -p "$install_dir"
         # Stage and verify before replacing an installed copy.
         installation=$(mktemp -d "$install_dir/.didi2.XXXXXX")
