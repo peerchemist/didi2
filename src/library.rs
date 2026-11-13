@@ -37,6 +37,7 @@ pub enum Action {
     Navigate(Location),
     Toggle(Location),
     Refresh,
+    ReloadPlaylists,
 }
 
 pub struct Listing {
@@ -45,6 +46,7 @@ pub struct Listing {
     pub name: String,
     pub folders: Vec<Folder>,
     pub tracks: Arc<Vec<Track>>,
+    pub playlists: Vec<playlist::Saved>,
     pub error: Option<String>,
 }
 
@@ -269,6 +271,7 @@ impl Browser {
                     }
                 }
             }
+            Action::ReloadPlaylists => self.reload_playlists(),
             Action::Toggle(Location::Playlists) => {
                 self.reload_playlists()?;
                 self.playlists_expanded = !self.playlists_expanded;
@@ -312,6 +315,8 @@ pub fn worker(
                     .err()
                     .or_else(|| initial_error.take())
                     .map(|e| format!("Cannot read view: {e}"));
+                // Keep the playlist list fresh for the track context menu on every view.
+                let _ = browser.reload_playlists();
                 if result_tx
                     .send(Listing {
                         generation,
@@ -319,6 +324,7 @@ pub fn worker(
                         name: browser.name.clone(),
                         folders: browser.tree(),
                         tracks: browser.tracks.clone(),
+                        playlists: browser.playlists.clone(),
                         error,
                     })
                     .is_err()

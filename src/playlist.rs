@@ -10,6 +10,7 @@ pub struct Playlist {
     pub files: Vec<PathBuf>,
 }
 
+#[derive(Clone)]
 pub struct Saved {
     pub path: PathBuf,
     pub name: String,

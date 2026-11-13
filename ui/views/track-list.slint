@@ -1,9 +1,10 @@
 import { ListView } from "std-widgets.slint";
 import { Palette } from "../theme.slint";
-import { TrackRow } from "../models.slint";
+import { TrackRow, PlaylistEntry } from "../models.slint";
 
 export component TrackList inherits Rectangle {
     in property <[TrackRow]> tracks;
+    in property <[PlaylistEntry]> playlists;
     in-out property <int> selected: -1;
     in property <bool> show-modified: true;
     in property <bool> loading: false;
@@ -11,6 +12,8 @@ export component TrackList inherits Rectangle {
     callback track-activated(int);
     callback sort-by(string);
     callback focus-requested;
+    callback add-to-playlist(int, string);
+    callback add-to-new-playlist(int);
 
     background: Palette.paper;
     horizontal-stretch: 1;
@@ -161,6 +164,27 @@ export component TrackList inherits Rectangle {
                 row-touch := TouchArea {
                     clicked => { root.selected = index; root.focus-requested(); }
                     double-clicked => { root.track-activated(index); }
+                }
+
+                ContextMenuArea {
+                    Menu {
+                        if root.playlists.length > 0: Menu {
+                            title: "Add to playlist";
+                            for entry in root.playlists: MenuItem {
+                                title: entry.name;
+                                activated => { root.add-to-playlist(index, entry.path); }
+                            }
+                            MenuSeparator {}
+                            MenuItem {
+                                title: "New playlist…";
+                                activated => { root.add-to-new-playlist(index); }
+                            }
+                        }
+                        if root.playlists.length == 0: MenuItem {
+                            title: "Add to a new playlist…";
+                            activated => { root.add-to-new-playlist(index); }
+                        }
+                    }
                 }
             }
         }

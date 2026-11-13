@@ -42,6 +42,7 @@ struct App {
     duration: f64,
     random: u64,
     folder_query: String,
+    pending_add: Option<PathBuf>,
 }
 
 fn clock(seconds: f64) -> String {
@@ -308,6 +309,15 @@ impl App {
             .collect();
         ui.set_folders(ModelRc::new(VecModel::from(folders)));
         ui.set_folder_cursor(-1);
+        let playlists: Vec<_> = listing
+            .playlists
+            .iter()
+            .map(|saved| PlaylistEntry {
+                name: saved.name.as_str().into(),
+                path: saved.path.to_string_lossy().as_ref().into(),
+            })
+            .collect();
+        ui.set_playlists(ModelRc::new(VecModel::from(playlists)));
         if !Arc::ptr_eq(&self.tracks, &listing.tracks) {
             self.visible.clear();
             self.tracks = listing.tracks;
@@ -350,6 +360,86 @@ impl App {
             Ok(path) => {
                 ui.set_playlist_dialog_visible(false);
                 self.request(ui, Action::Navigate(Location::Playlist(path)));
+            }
+            Err(error) => ui.set_playlist_error(format!("Cannot save playlist: {error}").into()),
+        }
+    }
+
+    fn track_at(&self, index: i32) -> Option<PathBuf> {
+        if index < 0 {
+            return None;
+        }
+        self.visible
+            .get(index as usize)
+            .map(|&i| self.tracks[i].path.clone())
+    }
+
+    fn add_to_playlist(&mut self, ui: &AppWindow, index: i32, playlist_path: &str) {
+        let Some(track) = self.track_at(index) else {
+            return;
+        };
+        let Some(directory) = settings::config_directory() else {
+            ui.set_status("Configuration directory is unavailable".into());
+            return;
+        };
+        let directory = directory.join("playlists");
+        let path = PathBuf::from(playlist_path);
+        match playlist::read(&path) {
+            Ok(mut saved) => {
+                if saved.files.contains(&track) {
+                    ui.set_status(format!("Already in {}", saved.name).into());
+                    return;
+                }
+                saved.files.push(track);
+                let name = saved.name.clone();
+                match playlist::save(&directory, Some(&path), saved) {
+                    Ok(_) => {
+                        ui.set_status(format!("Added to {name}").into());
+                        if self.location == Location::Playlist(path) {
+                            self.request(ui, Action::Refresh);
+                        }
+                    }
+                    Err(error) => {
+                        ui.set_status(format!("Cannot update playlist: {error}").into())
+                    }
+                }
+            }
+            Err(error) => ui.set_status(format!("Cannot read playlist: {error}").into()),
+        }
+    }
+
+    fn request_new_playlist(&mut self, ui: &AppWindow, index: i32) {
+        let Some(track) = self.track_at(index) else {
+            return;
+        };
+        let file_name = track
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        self.pending_add = Some(track);
+        ui.invoke_show_add_playlist_dialog(file_name.into());
+    }
+
+    fn create_playlist(&mut self, ui: &AppWindow, name: &str) {
+        let Some(track) = self.pending_add.take() else {
+            return;
+        };
+        let Some(directory) = settings::config_directory() else {
+            ui.set_playlist_error("Configuration directory is unavailable".into());
+            return;
+        };
+        match playlist::save(
+            &directory.join("playlists"),
+            None,
+            playlist::Playlist {
+                name: name.to_string(),
+                files: vec![track],
+            },
+        ) {
+            Ok(_) => {
+                ui.set_playlist_dialog_visible(false);
+                self.request(ui, Action::ReloadPlaylists);
             }
             Err(error) => ui.set_playlist_error(format!("Cannot save playlist: {error}").into()),
         }
@@ -779,6 +869,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_nanos() as u64
             | 1,
         folder_query: String::new(),
+        pending_add: None,
     }));
     macro_rules! bind {
         ($method:ident, |$state:ident, $window:ident $(, $arg:ident)*| $body:block) => {{
@@ -838,6 +929,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     bind!(on_save_playlist, |state, window, name| {
         state.save_playlist(&window, name.as_str());
+    });
+    bind!(on_create_playlist, |state, window, name| {
+        state.create_playlist(&window, name.as_str());
+    });
+    bind!(on_add_to_playlist, |state, window, index, path| {
+        state.add_to_playlist(&window, index, path.as_str());
+    });
+    bind!(on_add_to_new_playlist, |state, window, index| {
+        state.request_new_playlist(&window, index);
     });
     bind!(on_track_activated, |state, window, index| {
         state.start_selection(&window, index);

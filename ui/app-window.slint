@@ -1,5 +1,5 @@
 import { Palette } from "theme.slint";
-import { FolderRow, TrackRow, PathSuggestion } from "models.slint";
+import { FolderRow, TrackRow, PathSuggestion, PlaylistEntry } from "models.slint";
 import { Toolbar } from "views/toolbar.slint";
 import { PathBar } from "views/path-bar.slint";
 import { PathSuggestions } from "views/path-suggestions.slint";
@@ -24,6 +24,7 @@ export component AppWindow inherits Window {
     in property <[FolderRow]> folders;
     in property <[TrackRow]> tracks;
     in property <[PathSuggestion]> path-suggestions;
+    in property <[PlaylistEntry]> playlists;
     in-out property <string> directory;
     in-out property <int> selected: -1;
     in-out property <int> folder-cursor: -1;
@@ -46,6 +47,8 @@ export component AppWindow inherits Window {
     in property <bool> editing-playlist: false;
     in property <bool> show-modified: true;
     in-out property <bool> playlist-dialog-visible: false;
+    in-out property <bool> playlist-dialog-add-mode: false;
+    in-out property <string> playlist-dialog-file: "";
     in-out property <string> playlist-name;
     in-out property <string> playlist-error;
     in property <string> app-version;
@@ -61,6 +64,9 @@ export component AppWindow inherits Window {
     callback folder-selected(int);
     callback folder-toggled(int);
     callback save-playlist(string);
+    callback create-playlist(string);
+    callback add-to-playlist(int, string);
+    callback add-to-new-playlist(int);
     callback track-activated(int);
     callback filter-changed(string);
     callback sort-by(string);
@@ -72,7 +78,17 @@ export component AppWindow inherits Window {
         if !playlist-dialog-visible { keys.focus(); }
     }
     public function show-playlist-dialog() {
+        playlist-dialog-add-mode = false;
+        playlist-dialog-file = "";
         playlist-name = playlist-default-name;
+        playlist-error = "";
+        about-visible = false;
+        playlist-dialog-visible = true;
+    }
+    public function show-add-playlist-dialog(file-name: string) {
+        playlist-dialog-add-mode = true;
+        playlist-dialog-file = file-name;
+        playlist-name = "";
         playlist-error = "";
         about-visible = false;
         playlist-dialog-visible = true;
@@ -191,6 +207,7 @@ export component AppWindow inherits Window {
 
             TrackList {
                 tracks: root.tracks;
+                playlists: root.playlists;
                 selected <=> root.selected;
                 show-modified: root.show-modified;
                 loading: root.loading;
@@ -198,6 +215,8 @@ export component AppWindow inherits Window {
                 track-activated(index) => { root.track-activated(index); }
                 sort-by(column) => { root.sort-by(column); }
                 focus-requested => { keys.focus(); }
+                add-to-playlist(index, path) => { root.add-to-playlist(index, path); }
+                add-to-new-playlist(index) => { root.add-to-new-playlist(index); }
             }
         }
 
@@ -258,9 +277,12 @@ export component AppWindow inherits Window {
         track-count: root.tracks.length;
         loading: root.loading;
         editing-playlist: root.editing-playlist;
+        add-mode: root.playlist-dialog-add-mode;
+        file-name: root.playlist-dialog-file;
         playlist-name <=> root.playlist-name;
         playlist-error: root.playlist-error;
         save-requested(name) => { root.save-playlist(name); }
+        create-requested(name) => { root.create-playlist(name); }
         dismissed => { root.playlist-dialog-visible = false; }
     }
 

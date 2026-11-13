@@ -6,9 +6,12 @@ export component PlaylistDialog inherits Rectangle {
     in property <int> track-count;
     in property <bool> loading: false;
     in property <bool> editing-playlist: false;
+    in property <bool> add-mode: false;
+    in property <string> file-name: "";
     in-out property <string> playlist-name;
     in property <string> playlist-error;
     callback save-requested(string);
+    callback create-requested(string);
     callback dismissed;
     background: #00000066;
     changed visible => {
@@ -40,14 +43,16 @@ export component PlaylistDialog inherits Rectangle {
                 padding: 18px;
                 spacing: 9px;
                 Text {
-                    text: "Save playlist";
+                    text: root.add-mode ? "New playlist" : "Save playlist";
                     color: Palette.ink;
                     font-size: 18px;
                     font-weight: 600;
                 }
 
                 Text {
-                    text: "Save the " + root.track-count + " visible files in their current order.";
+                    text: root.add-mode
+                        ? "Add \"" + root.file-name + "\" to a new playlist."
+                        : "Save the " + root.track-count + " visible files in their current order.";
                     color: Palette.muted;
                     font-size: 12px;
                 }
@@ -57,11 +62,16 @@ export component PlaylistDialog inherits Rectangle {
                     label: "Playlist name";
                     placeholder-text: "Playlist name";
                     text <=> root.playlist-name;
-                    accepted => { if !root.loading && !root.playlist-name.is-empty { root.save-requested(root.playlist-name); } }
+                    accepted => {
+                        if !root.loading && !root.playlist-name.is-empty {
+                            if root.add-mode { root.create-requested(root.playlist-name); }
+                            else { root.save-requested(root.playlist-name); }
+                        }
+                    }
                 }
 
                 Text {
-                    text: root.playlist-error != "" ? root.playlist-error : root.editing-playlist
+                    text: root.playlist-error != "" ? root.playlist-error : !root.add-mode && root.editing-playlist
                         ? "The same name replaces this playlist; a new name saves a copy." : "";
                     color: root.playlist-error != "" ? #d33a36 : Palette.muted;
                     wrap: word-wrap;
@@ -83,9 +93,12 @@ export component PlaylistDialog inherits Rectangle {
 
                     ToolButton {
                         enabled: !root.loading && !root.playlist-name.is-empty;
-                        label: "Save";
+                        label: root.add-mode ? "Create" : "Save";
                         prominent: true;
-                        clicked => { root.save-requested(root.playlist-name); }
+                        clicked => {
+                            if root.add-mode { root.create-requested(root.playlist-name); }
+                            else { root.save-requested(root.playlist-name); }
+                        }
                     }
                 }
             }
