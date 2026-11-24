@@ -50,7 +50,7 @@ Use `./scripts/macos.sh build` to create only `dist/Didi2.app`, or `./scripts/ma
 
 Browse folders on the left and double-click a track to play it. Use the toolbar for transport, shuffle, repeat and theme controls. The address field opens a folder; the filter field searches filenames. Click column headings to sort.
 
-Space toggles playback, Esc stops, Enter plays the selection, left/right seeks, Alt+Up opens the parent folder, and F5 refreshes. The **About** button opens the app version and shortcut guide; close it with Escape, the Close button, or a click outside the dialog.
+Space toggles playback, Esc stops, Enter plays the selection, left/right seeks, Alt+Up opens the parent folder, and F5 refreshes. The current folder is also re-read automatically when its files change on disk. The **About** button opens the app version and shortcut guide; close it with Escape, the Close button, or a click outside the dialog.
 
 ## Playlists
 

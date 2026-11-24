@@ -26,6 +26,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 natord = "1"
 time = { version = "0.3", features = ["formatting"] }
+notify = "9.0.0"
 
 [features]
 default = ["media-controls"]

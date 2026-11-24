@@ -1,11 +1,12 @@
 use crate::playlist;
+use ::notify::{EventKind, RecursiveMode, RecommendedWatcher, Watcher};
 use std::{
     cmp::Ordering,
     fs, io,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
     thread,
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
 
 #[derive(Clone, Debug)]
@@ -38,6 +39,8 @@ pub enum Action {
     Toggle(Location),
     Refresh,
     ReloadPlaylists,
+    /// Re-read the current view from disk without resetting the folder tree.
+    Rescan,
 }
 
 pub struct Listing {
@@ -220,6 +223,39 @@ impl Browser {
         Ok(())
     }
 
+    fn rescan(&mut self) -> io::Result<()> {
+        let Location::Directory(path) = self.location.clone() else {
+            return self.navigate(self.location.clone());
+        };
+        let path = fs::canonicalize(&path)?;
+        self.tracks = Arc::new(read_tracks(&path)?);
+        self.location = Location::Directory(path.clone());
+        // Refresh this directory's subfolder list in the sidebar without
+        // collapsing branches the user expanded.
+        if let Some(index) = self.folders.iter().position(|f| f.location == self.location)
+            && self.folders[index].expanded
+        {
+            let depth = self.folders[index].depth;
+            let end = (index + 1..self.folders.len())
+                .find(|&i| self.folders[i].depth <= depth)
+                .unwrap_or(self.folders.len());
+            let expanded: Vec<Location> = self.folders[index + 1..end]
+                .iter()
+                .filter(|f| f.expanded)
+                .map(|f| f.location.clone())
+                .collect();
+            if let Ok(fresh) = children(&path, depth + 1) {
+                self.folders.splice(index + 1..end, fresh);
+                for location in expanded {
+                    if let Some(i) = self.folders.iter().position(|f| f.location == location) {
+                        let _ = self.expand(i);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn navigate(&mut self, location: Location) -> io::Result<()> {
         match location {
             Location::Directory(path) => self.navigate_directory(path),
@@ -272,6 +308,7 @@ impl Browser {
                 }
             }
             Action::ReloadPlaylists => self.reload_playlists(),
+            Action::Rescan => self.rescan(),
             Action::Toggle(Location::Playlists) => {
                 self.reload_playlists()?;
                 self.playlists_expanded = !self.playlists_expanded;
@@ -298,6 +335,10 @@ impl Browser {
     }
 }
 
+/// Quiet period after the last filesystem event before the view is re-read,
+/// so one file operation (which produces several events) triggers one rescan.
+const RESCAN_DEBOUNCE: Duration = Duration::from_millis(400);
+
 pub fn worker(
     playlist_directory: Option<PathBuf>,
     notify: impl Fn() + Send + 'static,
@@ -309,31 +350,147 @@ pub fn worker(
         .spawn(move || {
             let mut browser = Browser::new(playlist_directory);
             let mut initial_error = browser.reload_playlists().err();
-            while let Ok((generation, action)) = rx.recv() {
-                let error = browser
-                    .apply(action)
-                    .err()
-                    .or_else(|| initial_error.take())
-                    .map(|e| format!("Cannot read view: {e}"));
-                // Keep the playlist list fresh for the track context menu on every view.
-                let _ = browser.reload_playlists();
-                if result_tx
-                    .send(Listing {
-                        generation,
-                        location: browser.location.clone(),
-                        name: browser.name.clone(),
-                        folders: browser.tree(),
-                        tracks: browser.tracks.clone(),
-                        playlists: browser.playlists.clone(),
-                        error,
-                    })
-                    .is_err()
-                {
-                    break;
+            // Kernel-backed change notification for the directory on screen:
+            // inotify on Linux, kqueue/FSEvents on macOS, ReadDirectoryChangesW on Windows.
+            let (fs_tx, fs_rx) = mpsc::channel::<()>();
+            let mut watcher = ::notify::recommended_watcher(
+                move |event: ::notify::Result<::notify::Event>| {
+                    if let Ok(event) = event
+                        && !matches!(event.kind, EventKind::Access(_))
+                    {
+                        let _ = fs_tx.send(());
+                    }
+                },
+            )
+            .ok();
+            let mut watched: Option<PathBuf> = None;
+            let mut generation = 0;
+            let mut changed_at: Option<Instant> = None;
+            loop {
+                // Poll with a short timeout so filesystem events are noticed and
+                // the debounce window can elapse even when no action arrives.
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok((next, action)) => {
+                        generation = next;
+                        changed_at = None;
+                        let error = browser
+                            .apply(action)
+                            .err()
+                            .or_else(|| initial_error.take())
+                            .map(|e| format!("Cannot read view: {e}"));
+                        // Keep the playlist list fresh for the track context menu on every view.
+                        let _ = browser.reload_playlists();
+                        // Arm the watch before publishing the listing, so a change
+                        // made right after the view appears cannot be missed.
+                        watch_current(&mut watcher, &mut watched, &browser.location);
+                        if !emit(&browser, generation, error, &result_tx, &notify) {
+                            break;
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
-                notify();
+                while fs_rx.try_recv().is_ok() {
+                    changed_at = Some(Instant::now());
+                }
+                if let Some(at) = changed_at
+                    && at.elapsed() >= RESCAN_DEBOUNCE
+                {
+                    changed_at = None;
+                    let error = browser
+                        .apply(Action::Rescan)
+                        .err()
+                        .map(|e| format!("Cannot read view: {e}"));
+                    let _ = browser.reload_playlists();
+                    watch_current(&mut watcher, &mut watched, &browser.location);
+                    if !emit(&browser, generation, error, &result_tx, &notify) {
+                        break;
+                    }
+                }
             }
         })
         .expect("start directory reader");
     (tx, result_rx)
+}
+
+fn emit(
+    browser: &Browser,
+    generation: u64,
+    error: Option<String>,
+    result_tx: &mpsc::SyncSender<Listing>,
+    notify: &impl Fn(),
+) -> bool {
+    if result_tx
+        .send(Listing {
+            generation,
+            location: browser.location.clone(),
+            name: browser.name.clone(),
+            folders: browser.tree(),
+            tracks: browser.tracks.clone(),
+            playlists: browser.playlists.clone(),
+            error,
+        })
+        .is_err()
+    {
+        return false;
+    }
+    notify();
+    true
+}
+
+fn watch_current(
+    watcher: &mut Option<RecommendedWatcher>,
+    watched: &mut Option<PathBuf>,
+    location: &Location,
+) {
+    let target = match location {
+        Location::Directory(path) => Some(path.clone()),
+        _ => None,
+    };
+    if *watched == target {
+        return;
+    }
+    if let (Some(watcher), Some(old)) = (watcher.as_mut(), watched.take()) {
+        let _ = watcher.unwatch(&old);
+    }
+    if let (Some(watcher), Some(new)) = (watcher.as_mut(), target.as_ref())
+        && watcher.watch(new, RecursiveMode::NonRecursive).is_ok()
+    {
+        *watched = target;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs::File;
+
+    #[test]
+    fn rescans_when_directory_changes_on_disk() {
+        let dir = std::env::temp_dir().join(format!("didi2-watch-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        File::create(dir.join("one.mp3")).unwrap();
+        let (tx, rx) = worker(None, || {});
+        tx.send((1, Action::Navigate(Location::Directory(dir.clone()))))
+            .unwrap();
+        let listing = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(listing.generation, 1);
+        assert_eq!(listing.tracks.len(), 1);
+
+        // Adding a file on disk triggers an automatic rescan under the same generation.
+        File::create(dir.join("two.flac")).unwrap();
+        let listing = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(listing.generation, 1);
+        assert_eq!(listing.tracks.len(), 2);
+
+        // Removing a file is picked up as well.
+        fs::remove_file(dir.join("one.mp3")).unwrap();
+        let listing = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(listing.tracks.len(), 1);
+        assert_eq!(listing.tracks[0].name, "two.flac");
+
+        drop(tx);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
