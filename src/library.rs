@@ -208,7 +208,12 @@ impl Browser {
             matches!(&folder.location,
             Location::Directory(root) if path.starts_with(root))
         }) {
-            self.folders = vec![folder(path.clone(), 0)];
+            // Re-root at the home directory so the sidebar always shows it;
+            // paths outside home (e.g. network mounts) become the root instead.
+            let root = dirs::home_dir()
+                .filter(|home| path.starts_with(home))
+                .unwrap_or_else(|| path.clone());
+            self.folders = vec![folder(root, 0)];
         }
         // Expand only the branch leading to the selected directory.
         let mut index = 0;
@@ -497,6 +502,49 @@ mod tests {
         assert_eq!(listing.tracks.len(), 1);
         assert_eq!(listing.tracks[0].name, "two.flac");
 
+        drop(tx);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod sidebar_tests {
+    use super::*;
+
+    #[test]
+    fn sidebar_is_rooted_at_home() {
+        let home = dirs::home_dir().unwrap();
+        let dir = home.join(format!("didi2-sidebar-test-{}", std::process::id()));
+        let sub = dir.join("sub");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&sub).unwrap();
+        let (tx, rx) = worker(None, || {});
+        tx.send((1, Action::Navigate(Location::Directory(sub.clone()))))
+            .unwrap();
+        let listing = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let root = listing
+            .folders
+            .iter()
+            .find(|f| matches!(f.location, Location::Directory(_)))
+            .map(|f| f.location.clone());
+        assert_eq!(
+            root,
+            Some(Location::Directory(home.clone())),
+            "tree root should be the home directory"
+        );
+        // A manual refresh must not collapse the tree to the current directory.
+        tx.send((2, Action::Refresh)).unwrap();
+        let listing = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let root = listing
+            .folders
+            .iter()
+            .find(|f| matches!(f.location, Location::Directory(_)))
+            .map(|f| f.location.clone());
+        assert_eq!(
+            root,
+            Some(Location::Directory(home.clone())),
+            "refresh should keep the home directory as root"
+        );
         drop(tx);
         let _ = fs::remove_dir_all(&dir);
     }
