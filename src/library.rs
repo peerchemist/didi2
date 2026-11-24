@@ -208,11 +208,14 @@ impl Browser {
             matches!(&folder.location,
             Location::Directory(root) if path.starts_with(root))
         }) {
-            // Re-root at the home directory so the sidebar always shows it;
-            // paths outside home (e.g. network mounts) become the root instead.
-            let root = dirs::home_dir()
-                .filter(|home| path.starts_with(home))
-                .unwrap_or_else(|| path.clone());
+            // Re-root at the music directory so the sidebar shows it by default;
+            // paths outside it (e.g. network mounts) become the root instead.
+            let music = crate::settings::music_directory();
+            let root = if path.starts_with(&music) {
+                music
+            } else {
+                path.clone()
+            };
             self.folders = vec![folder(root, 0)];
         }
         // Expand only the branch leading to the selected directory.
@@ -512,9 +515,10 @@ mod sidebar_tests {
     use super::*;
 
     #[test]
-    fn sidebar_is_rooted_at_home() {
-        let home = dirs::home_dir().unwrap();
-        let dir = home.join(format!("didi2-sidebar-test-{}", std::process::id()));
+    fn sidebar_is_rooted_at_music_directory() {
+        let music = crate::settings::music_directory();
+        let created_music = !music.is_dir();
+        let dir = music.join(format!("didi2-sidebar-test-{}", std::process::id()));
         let sub = dir.join("sub");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&sub).unwrap();
@@ -529,8 +533,8 @@ mod sidebar_tests {
             .map(|f| f.location.clone());
         assert_eq!(
             root,
-            Some(Location::Directory(home.clone())),
-            "tree root should be the home directory"
+            Some(Location::Directory(music.clone())),
+            "tree root should be the music directory"
         );
         // A manual refresh must not collapse the tree to the current directory.
         tx.send((2, Action::Refresh)).unwrap();
@@ -542,10 +546,13 @@ mod sidebar_tests {
             .map(|f| f.location.clone());
         assert_eq!(
             root,
-            Some(Location::Directory(home.clone())),
-            "refresh should keep the home directory as root"
+            Some(Location::Directory(music.clone())),
+            "refresh should keep the music directory as root"
         );
         drop(tx);
         let _ = fs::remove_dir_all(&dir);
+        if created_music {
+            let _ = fs::remove_dir(&music);
+        }
     }
 }
