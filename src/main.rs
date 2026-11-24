@@ -240,21 +240,22 @@ impl App {
         }
     }
 
-    fn summary(&self, ui: &AppWindow) {
+    fn summary_text(&self) -> String {
         let bytes: u64 = self.visible.iter().map(|&i| self.tracks[i].bytes).sum();
-        ui.set_status(
-            format!(
-                "{} files · {:.1} MB{}",
-                self.visible.len(),
-                bytes as f64 / 1_000_000.0,
-                if self.filter.is_empty() {
-                    String::new()
-                } else {
-                    format!(" · filtered from {}", self.tracks.len())
-                }
-            )
-            .into(),
-        );
+        format!(
+            "{} files · {:.1} MB{}",
+            self.visible.len(),
+            bytes as f64 / 1_000_000.0,
+            if self.filter.is_empty() {
+                String::new()
+            } else {
+                format!(" · filtered from {}", self.tracks.len())
+            }
+        )
+    }
+
+    fn summary(&self, ui: &AppWindow) {
+        ui.set_status(self.summary_text().into());
     }
 
     fn accept_listing(&mut self, ui: &AppWindow, listing: library::Listing) {
@@ -327,6 +328,8 @@ impl App {
         }
         if let Some(error) = listing.error {
             ui.set_status(error.into());
+        } else if listing.rescanned {
+            ui.set_status(format!("Re-read from disk · {}", self.summary_text()).into());
         }
     }
 

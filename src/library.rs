@@ -51,6 +51,8 @@ pub struct Listing {
     pub tracks: Arc<Vec<Track>>,
     pub playlists: Vec<playlist::Saved>,
     pub error: Option<String>,
+    /// True when the listing came from an automatic filesystem-event rescan.
+    pub rescanned: bool,
 }
 
 pub fn supported(path: &Path) -> bool {
@@ -383,7 +385,7 @@ pub fn worker(
                         // Arm the watch before publishing the listing, so a change
                         // made right after the view appears cannot be missed.
                         watch_current(&mut watcher, &mut watched, &browser.location);
-                        if !emit(&browser, generation, error, &result_tx, &notify) {
+                        if !emit(&browser, generation, error, false, &result_tx, &notify) {
                             break;
                         }
                     }
@@ -403,7 +405,7 @@ pub fn worker(
                         .map(|e| format!("Cannot read view: {e}"));
                     let _ = browser.reload_playlists();
                     watch_current(&mut watcher, &mut watched, &browser.location);
-                    if !emit(&browser, generation, error, &result_tx, &notify) {
+                    if !emit(&browser, generation, error, true, &result_tx, &notify) {
                         break;
                     }
                 }
@@ -417,6 +419,7 @@ fn emit(
     browser: &Browser,
     generation: u64,
     error: Option<String>,
+    rescanned: bool,
     result_tx: &mpsc::SyncSender<Listing>,
     notify: &impl Fn(),
 ) -> bool {
@@ -429,6 +432,7 @@ fn emit(
             tracks: browser.tracks.clone(),
             playlists: browser.playlists.clone(),
             error,
+            rescanned,
         })
         .is_err()
     {
@@ -476,17 +480,20 @@ mod tests {
             .unwrap();
         let listing = rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(listing.generation, 1);
+        assert!(!listing.rescanned);
         assert_eq!(listing.tracks.len(), 1);
 
         // Adding a file on disk triggers an automatic rescan under the same generation.
         File::create(dir.join("two.flac")).unwrap();
         let listing = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(listing.generation, 1);
+        assert!(listing.rescanned);
         assert_eq!(listing.tracks.len(), 2);
 
         // Removing a file is picked up as well.
         fs::remove_file(dir.join("one.mp3")).unwrap();
         let listing = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(listing.rescanned);
         assert_eq!(listing.tracks.len(), 1);
         assert_eq!(listing.tracks[0].name, "two.flac");
 
