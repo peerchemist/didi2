@@ -262,7 +262,7 @@ export component AppWindow inherits Window {
             if event.text == " " { root.transport("play"); return accept; }
             if event.text == Key.Escape { root.transport("stop"); return accept; }
             if event.text == Key.Return { root.track-activated(root.selected); return accept; }
-            if event.text == Key.F5 { root.transport("refresh"); return accept; }
+            if event.modifiers.control && (event.text == "r" || event.text == "R") { root.transport("refresh"); return accept; }
             if event.text == Key.UpArrow && event.modifiers.alt { root.transport("up"); return accept; }
             if event.text == Key.UpArrow { root.selected = max(0, root.selected - 1); return accept; }
             if event.text == Key.DownArrow { root.selected = min(root.tracks.length - 1, root.selected + 1); return accept; }

@@ -91,7 +91,7 @@ export component Toolbar inherits Rectangle {
         ToolButton {
             enabled: !root.modal-open;
             icon: "refresh";
-            label: "Refresh · F5";
+            label: "Refresh · Ctrl+R";
             clicked => { root.transport("refresh"); }
         }
 

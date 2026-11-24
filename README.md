@@ -50,13 +50,13 @@ Use `./scripts/macos.sh build` to create only `dist/Didi2.app`, or `./scripts/ma
 
 Browse folders on the left and double-click a track to play it. Use the toolbar for transport, shuffle, repeat and theme controls. The address field opens a folder; the filter field searches filenames. Click column headings to sort.
 
-Space toggles playback, Esc stops, Enter plays the selection, left/right seeks, Alt+Up opens the parent folder, and F5 refreshes. The current folder is also re-read automatically when its files change on disk. The **About** button opens the app version and shortcut guide; close it with Escape, the Close button, or a click outside the dialog.
+Space toggles playback, Esc stops, Enter plays the selection, left/right seeks, Alt+Up opens the parent folder, and Ctrl+R re-reads the current folder from disk. The current folder is also re-read automatically when its files change on disk. The **About** button opens the app version and shortcut guide; close it with Escape, the Close button, or a click outside the dialog.
 
 ## Playlists
 
 The virtual **Playlists** folder stays at the top of the folder tree. Select a playlist to browse and play its files using the same list and controls as a directory. Playlist order is preserved unless you sort a column; shuffle returns to that order when switched off.
 
-The **Save playlist** toolbar button saves the visible files, in their current order, under a name you choose. When viewing a playlist, saving with the same name updates it; a different name saves a copy. Playlists are JSON files in `didi2/playlists/`, beside `session.json` in the platform configuration directory. You can also create or edit them directly, then press F5 to refresh:
+The **Save playlist** toolbar button saves the visible files, in their current order, under a name you choose. When viewing a playlist, saving with the same name updates it; a different name saves a copy. Playlists are JSON files in `didi2/playlists/`, beside `session.json` in the platform configuration directory. You can also create or edit them directly, then press Ctrl+R to refresh:
 
 ```json
 {
