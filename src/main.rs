@@ -512,6 +512,7 @@ impl App {
                 .as_ref()
                 .into(),
         );
+        ui.set_track_detail_navigable(true);
         ui.set_counter(format!("[{} / {}]", self.queue_index + 1, self.order.len()).into());
         ui.set_elapsed(clock(position).into());
         ui.set_duration("—".into());
@@ -830,6 +831,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .into(),
         );
         ui.set_track_detail("Last session · press Play to resume".into());
+        ui.set_track_detail_navigable(false);
         ui.set_elapsed(clock(settings.position).into());
     }
     let initial = settings

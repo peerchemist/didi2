@@ -30,6 +30,7 @@ export component AppWindow inherits Window {
     in-out property <int> folder-cursor: -1;
     in property <string> track-title: "Didi2 · Directory player";
     in property <string> track-detail: "Your files. Your music.";
+    in property <bool> track-detail-navigable: false;
     in property <string> elapsed: "0'00";
     in property <string> duration: "0'00";
     in property <string> counter: "";
@@ -228,10 +229,12 @@ export component AppWindow inherits Window {
         Player {
             track-title: root.track-title;
             track-detail: root.track-detail;
+            detail-navigable: root.track-detail-navigable;
             elapsed: root.elapsed;
             duration: root.duration;
             counter: root.counter;
             playing: root.playing;
+            detail-clicked => { root.navigate(root.track-detail); }
         }
 
         StatusBar {

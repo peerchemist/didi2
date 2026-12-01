@@ -4,10 +4,13 @@ import { Icon } from "../widgets/icon.slint";
 export component Player inherits Rectangle {
     in property <string> track-title;
     in property <string> track-detail;
+    in property <bool> detail-navigable: false;
     in property <string> elapsed;
     in property <string> duration;
     in property <string> counter;
     in property <bool> playing: false;
+
+    callback detail-clicked;
 
     height: 92px;
     background: Palette.player-background;
@@ -41,11 +44,27 @@ export component Player inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            Text {
-                text: root.track-detail;
-                color: Palette.player-muted;
-                font-size: 11px;
-                overflow: elide;
+            Rectangle {
+                height: detail-text.height;
+                detail-text := Text {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    text: root.track-detail;
+                    color: detail-touch.has-hover ? Palette.player-ink : Palette.player-muted;
+                    font-size: 11px;
+                    overflow: elide;
+                }
+
+                detail-touch := TouchArea {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    enabled: root.detail-navigable;
+                    mouse-cursor: pointer;
+                    clicked => { root.detail-clicked(); }
+                }
             }
 
             HorizontalLayout {
