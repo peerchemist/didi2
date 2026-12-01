@@ -1,5 +1,6 @@
 use crate::playlist;
 use ::notify::{EventKind, RecursiveMode, RecommendedWatcher, Watcher};
+use slint::SharedString;
 use std::{
     cmp::Ordering,
     fs, io,
@@ -12,11 +13,14 @@ use std::{
 #[derive(Clone, Debug)]
 pub struct Track {
     pub path: PathBuf,
-    pub name: String,
-    pub kind: String,
+    // SharedString is refcounted: the UI row model clones these without copying,
+    // and the labels are formatted once at read time instead of per rebuild.
+    pub name: SharedString,
+    pub kind: SharedString,
+    pub size_label: SharedString,
+    pub modified_label: SharedString,
     pub bytes: u64,
     pub modified: Option<SystemTime>,
-    pub available: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,7 +33,7 @@ pub enum Location {
 #[derive(Clone, Debug)]
 pub struct Folder {
     pub location: Location,
-    pub name: String,
+    pub name: SharedString,
     pub depth: usize,
     pub expanded: bool,
 }
@@ -84,23 +88,44 @@ pub fn read_tracks(path: &Path) -> io::Result<Vec<Track>> {
 }
 
 fn track(path: PathBuf, metadata: Option<fs::Metadata>, modified: Option<SystemTime>) -> Track {
+    let available = metadata.is_some();
+    let bytes = metadata.as_ref().map_or(0, fs::Metadata::len);
+    let size_label = if available {
+        format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+    } else {
+        "Missing".to_string()
+    };
+    let modified_label = modified
+        .map(|modified| {
+            let date = time::OffsetDateTime::from(modified);
+            format!(
+                "{:04}-{:02}-{:02}",
+                date.year(),
+                u8::from(date.month()),
+                date.day()
+            )
+        })
+        .unwrap_or_default();
+    let name = name(&path);
     Track {
-        name: name(&path),
+        name: name.into(),
         kind: path
             .extension()
             .unwrap_or_default()
             .to_string_lossy()
-            .to_ascii_lowercase(),
-        bytes: metadata.as_ref().map_or(0, fs::Metadata::len),
+            .to_ascii_lowercase()
+            .into(),
+        size_label: size_label.into(),
+        modified_label: modified_label.into(),
+        bytes,
         modified,
-        available: metadata.is_some(),
         path,
     }
 }
 
 fn folder(path: PathBuf, depth: usize) -> Folder {
     Folder {
-        name: name(&path),
+        name: name(&path).into(),
         location: Location::Directory(path),
         depth,
         expanded: false,
@@ -112,6 +137,24 @@ fn name(path: &Path) -> String {
         .unwrap_or(path.as_os_str())
         .to_string_lossy()
         .into_owned()
+}
+
+/// Case-insensitive substring test without allocating a lowercased copy of
+/// `haystack`; `needle` must already be lowercase.
+pub fn contains_fold(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let mut start = haystack.chars().flat_map(char::to_lowercase);
+    loop {
+        let mut candidate = start.clone();
+        if needle.chars().all(|n| candidate.next() == Some(n)) {
+            return true;
+        }
+        if start.next().is_none() {
+            return false;
+        }
+    }
 }
 
 pub fn compare(a: &Track, b: &Track, column: &str) -> Ordering {
@@ -178,7 +221,7 @@ impl Browser {
         if self.playlists_expanded {
             tree.extend(self.playlists.iter().map(|playlist| Folder {
                 location: Location::Playlist(playlist.path.clone()),
-                name: playlist.name.clone(),
+                name: playlist.name.as_str().into(),
                 depth: 1,
                 expanded: false,
             }));
@@ -503,7 +546,7 @@ mod tests {
         let listing = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert!(listing.rescanned);
         assert_eq!(listing.tracks.len(), 1);
-        assert_eq!(listing.tracks[0].name, "two.flac");
+        assert_eq!(&*listing.tracks[0].name, "two.flac");
 
         drop(tx);
         let _ = fs::remove_dir_all(&dir);

@@ -167,7 +167,9 @@ impl App {
             .tracks
             .iter()
             .enumerate()
-            .filter(|(_, t)| self.filter.is_empty() || t.name.to_lowercase().contains(&self.filter))
+            .filter(|(_, t)| {
+                self.filter.is_empty() || library::contains_fold(&t.name, &self.filter)
+            })
             .map(|(i, _)| i)
             .collect();
         if !self.sort.is_empty() {
@@ -186,27 +188,10 @@ impl App {
             .map(|&i| {
                 let track = &self.tracks[i];
                 TrackRow {
-                    name: track.name.as_str().into(),
-                    size: if track.available {
-                        format!("{:.1} MB", track.bytes as f64 / 1_000_000.0)
-                    } else {
-                        "Missing".into()
-                    }
-                    .into(),
-                    kind: track.kind.as_str().into(),
-                    modified: track
-                        .modified
-                        .map(|modified| {
-                            let date = time::OffsetDateTime::from(modified);
-                            format!(
-                                "{:04}-{:02}-{:02}",
-                                date.year(),
-                                u8::from(date.month()),
-                                date.day()
-                            )
-                        })
-                        .unwrap_or_default()
-                        .into(),
+                    name: track.name.clone(),
+                    size: track.size_label.clone(),
+                    kind: track.kind.clone(),
+                    modified: track.modified_label.clone(),
                     playing: self.loaded && self.settings.track.as_ref() == Some(&track.path),
                 }
             })
@@ -301,7 +286,7 @@ impl App {
             .folders
             .iter()
             .map(|folder| FolderRow {
-                name: folder.name.as_str().into(),
+                name: folder.name.clone(),
                 depth: folder.depth as i32,
                 expanded: folder.expanded,
                 selected: folder.location == self.location,
@@ -696,7 +681,13 @@ impl App {
         if snapshot.id != self.playback_id || !self.loaded {
             return;
         }
-        ui.set_elapsed(clock(snapshot.position).into());
+        // Set UI properties only when the value actually changed: the audio worker
+        // publishes ten snapshots per second, and every set allocates and dirties
+        // the scene, causing a software-renderer repaint.
+        let elapsed = clock(snapshot.position);
+        if &*ui.get_elapsed() != elapsed.as_str() {
+            ui.set_elapsed(elapsed.into());
+        }
         if self.duration != snapshot.duration {
             ui.set_duration(
                 if snapshot.duration > 0.0 {
@@ -709,18 +700,28 @@ impl App {
         }
         self.settings.position = snapshot.position;
         self.duration = snapshot.duration;
-        ui.set_playing(snapshot.playing);
-        ui.set_can_seek(snapshot.duration > 0.0);
+        if ui.get_playing() != snapshot.playing {
+            ui.set_playing(snapshot.playing);
+        }
+        let can_seek = snapshot.duration > 0.0;
+        if ui.get_can_seek() != can_seek {
+            ui.set_can_seek(can_seek);
+        }
         // The macOS software backend presents a fresh full-window buffer per redraw.
         // Four progress updates per second keep the seek bar smooth without repainting
         // on every audio snapshot. Transport and end-of-track handling still use each snapshot.
         let display_position = (snapshot.position * 4.0).floor() / 4.0;
-        ui.set_progress(if snapshot.duration > 0.0 {
+        let progress = if snapshot.duration > 0.0 {
             (display_position / snapshot.duration).clamp(0.0, 1.0) as f32
         } else {
             0.0
-        });
-        ui.set_audio_info(snapshot.info.into());
+        };
+        if ui.get_progress() != progress {
+            ui.set_progress(progress);
+        }
+        if &*ui.get_audio_info() != snapshot.info.as_str() {
+            ui.set_audio_info(snapshot.info.into());
+        }
         if let Some(error) = snapshot.error {
             if snapshot.failed {
                 self.loaded = false;

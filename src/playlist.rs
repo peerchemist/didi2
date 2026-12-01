@@ -16,6 +16,14 @@ pub struct Saved {
     pub name: String,
 }
 
+/// Only the display name is needed to list playlists; parsing the whole file
+/// (including every track path) on each view change wastes memory and CPU.
+#[derive(Deserialize)]
+struct PlaylistName {
+    #[serde(default)]
+    name: String,
+}
+
 impl Playlist {
     fn validate(&self) -> io::Result<()> {
         if self.name.trim().is_empty() {
@@ -51,9 +59,12 @@ pub fn list(directory: &Path) -> io::Result<Vec<Saved>> {
             continue;
         }
         // Keep damaged playlists visible: selecting one reports the parse error.
-        let name = read(&path)
-            .map(|playlist| playlist.name)
-            .unwrap_or_else(|_| {
+        let name = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<PlaylistName>(&bytes).ok())
+            .map(|header| header.name)
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or_else(|| {
                 path.file_stem()
                     .unwrap_or_default()
                     .to_string_lossy()
