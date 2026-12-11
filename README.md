@@ -1,8 +1,10 @@
 # Didi2
 
-Didi2 is a Rust and Slint rewrite of Didi, a music player for local directories written in Python with GTK4. Didi2 keeps the original's focus on browsing folders and playing files directly, with a compact layout inspired by the classic [1by1 interface](https://mpesch3.de/1by1.html).
+Didi2 is a Rust and Slint rewrite of Didi, a music player for local directories written in Python with GTK4. Its compact layout is inspired by the classic [1by1 interface](https://mpesch3.de/1by1.html).
 
-One design goal is to use less than **35 MB of RAM** during playback. Didi2 uses Slint's software renderer. Audio playback uses Rodio, Symphonia and CPAL, with streaming support for MP3, FLAC, Ogg/Vorbis, WAV and AAC/M4A.
+Didi2 is built for listeners with extensive, well-organized music collections. Browse your collection by folder and play tracks exclusively from your local filesystem.
+
+One design goal is to use less than **35 MB of RAM** during playback. Didi2 uses Slint's software renderer. Audio playback uses Rodio, Symphonia and CPAL and supports MP3, FLAC, Ogg/Vorbis, WAV and AAC/M4A.
 
 Didi2 is mostly vibe coded with AI coding assistants.
 
