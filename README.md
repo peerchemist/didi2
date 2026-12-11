@@ -6,6 +6,8 @@ One design goal is to use less than **35 MB of RAM** during playback. Didi2 uses
 
 Didi2 is mostly vibe coded with AI coding assistants.
 
+![Didi2 in dark mode playing a FLAC track, with the folder tree on the left and the album's tracks on the right](screenshots/image.png)
+
 ## Run
 
 Use current stable Rust and your platform's native build tools. On macOS, install the Xcode Command Line Tools. On Windows, use the Rust MSVC toolchain and Visual Studio C++ build tools.
