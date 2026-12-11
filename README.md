@@ -58,6 +58,8 @@ The virtual **Playlists** folder stays at the top of the folder tree. Select a p
 
 Right-click a track to add it to an existing or new playlist. In a playlist, right-click a track and choose **Remove from playlist** to remove it. Playlist edits save immediately.
 
+Right-click a playlist name in the sidebar to **Rename** or **Delete** it. Confirming deletion removes its playlist file.
+
 Playlists are JSON files in `didi2/playlists/`, beside `session.json` in the platform configuration directory. You can also create or edit them directly, then press Ctrl+R to refresh.
 
 ```json
@@ -70,7 +72,7 @@ Playlists are JSON files in `didi2/playlists/`, beside `session.json` in the pla
 }
 ```
 
-Each file entry must be an absolute path on the current machine. Missing files remain visible as **Missing**. An empty `files` list is valid. Playlist filenames come from their names, with numeric suffixes for collisions. Playlists store only the name and file list; playlist views do not read or display modification times.
+Each file entry must be an absolute path on the current machine. Missing files remain visible as **Missing**. An empty `files` list is valid. Playlist filenames come from their initial names, with numeric suffixes for collisions. Playlists store the name and file list. Playlist views omit modification times.
 
 ## System media controls
 

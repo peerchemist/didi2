@@ -1,5 +1,5 @@
 import { Palette } from "theme.slint";
-import { FolderRow, TrackRow, PathSuggestion, PlaylistEntry } from "models.slint";
+import { FolderRow, TrackRow, PathSuggestion, PlaylistEntry, PlaylistAction } from "models.slint";
 import { Toolbar } from "views/toolbar.slint";
 import { PathBar } from "views/path-bar.slint";
 import { PathSuggestions } from "views/path-suggestions.slint";
@@ -47,10 +47,8 @@ export component AppWindow inherits Window {
     in property <string> current-playlist-name;
     in property <bool> viewing-playlist: false;
     in property <bool> show-modified: true;
-    in-out property <bool> playlist-dialog-visible: false;
-    in-out property <string> playlist-dialog-file: "";
-    in-out property <string> playlist-name;
-    in-out property <string> playlist-error;
+    in-out property <bool> playlist-dialog-visible <=> playlist-dialog.visible;
+    in-out property <string> playlist-error <=> playlist-dialog.playlist-error;
     in property <string> app-version;
     in-out property <bool> about-visible: false;
     property <bool> modal-open: playlist-dialog-visible || about-visible;
@@ -63,10 +61,11 @@ export component AppWindow inherits Window {
     callback folder-type(string) -> int;
     callback folder-selected(int);
     callback folder-toggled(int);
-    callback create-playlist(string);
+    callback playlist-edit-requested(PlaylistAction, int);
+    callback playlist-edit-confirmed(string);
+    callback playlist-edit-canceled;
     callback add-to-playlist(int, string);
     callback remove-from-playlist(int);
-    callback add-to-new-playlist(int);
     callback track-activated(int);
     callback filter-changed(string);
     callback sort-by(string);
@@ -77,12 +76,9 @@ export component AppWindow inherits Window {
     changed playlist-dialog-visible => {
         if !playlist-dialog-visible { keys.focus(); }
     }
-    public function show-new-playlist-dialog(file-name: string) {
-        playlist-dialog-file = file-name;
-        playlist-name = "";
-        playlist-error = "";
+    public function show-playlist-dialog(action: PlaylistAction, target-name: string) {
         about-visible = false;
-        playlist-dialog-visible = true;
+        playlist-dialog.open(action, target-name);
     }
     function choose-path-suggestion(navigate: bool) {
         if path-suggestion-selected >= 0 && path-suggestion-selected < path-suggestions.length {
@@ -177,10 +173,12 @@ export component AppWindow inherits Window {
             FolderSidebar {
                 width: root.sidebar-width;
                 folders: root.folders;
+                loading: root.loading;
                 cursor <=> root.folder-cursor;
                 folder-type(value) => { return root.folder-type(value); }
                 folder-selected(index) => { root.folder-selected(index); }
                 folder-toggled(index) => { root.folder-toggled(index); }
+                playlist-edit-requested(action, index) => { root.playlist-edit-requested(action, index); }
             }
 
             Rectangle {
@@ -207,7 +205,7 @@ export component AppWindow inherits Window {
                 focus-requested => { keys.focus(); }
                 add-to-playlist(index, path) => { root.add-to-playlist(index, path); }
                 remove-from-playlist(index) => { root.remove-from-playlist(index); }
-                add-to-new-playlist(index) => { root.add-to-new-playlist(index); }
+                add-to-new-playlist(index) => { root.playlist-edit-requested(PlaylistAction.create, index); }
             }
         }
 
@@ -265,14 +263,11 @@ export component AppWindow inherits Window {
         }
     }
 
-    PlaylistDialog {
-        visible: root.playlist-dialog-visible;
+    playlist-dialog := PlaylistDialog {
+        visible: false;
         loading: root.loading;
-        file-name: root.playlist-dialog-file;
-        playlist-name <=> root.playlist-name;
-        playlist-error: root.playlist-error;
-        create-requested(name) => { root.create-playlist(name); }
-        dismissed => { root.playlist-dialog-visible = false; }
+        confirmed(name) => { root.playlist-edit-confirmed(name); }
+        dismissed => { root.playlist-edit-canceled(); }
     }
 
     if root.about-visible: AboutDialog {

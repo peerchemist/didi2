@@ -1,17 +1,31 @@
 import { Palette } from "../theme.slint";
+import { PlaylistAction } from "../models.slint";
 import { Entry } from "../widgets/entry.slint";
 import { ToolButton } from "../widgets/tool-button.slint";
 
 export component PlaylistDialog inherits Rectangle {
     in property <bool> loading: false;
-    in property <string> file-name: "";
-    in-out property <string> playlist-name;
-    in property <string> playlist-error;
-    callback create-requested(string);
+    in-out property <string> playlist-error;
+    property <PlaylistAction> action;
+    property <string> target-name;
+    property <string> playlist-name;
+    property <bool> deleting: action == PlaylistAction.delete;
+    property <bool> can-confirm: !loading && (deleting || !playlist-name.is-empty);
+    callback confirmed(string);
     callback dismissed;
     background: #00000066;
+    public function open(action: PlaylistAction, target-name: string) {
+        root.action = action;
+        root.target-name = target-name;
+        playlist-name = action == PlaylistAction.rename ? target-name : "";
+        playlist-error = "";
+        root.visible = true;
+    }
     changed visible => {
-        if self.visible { name-edit.focus(); }
+        if self.visible {
+            if root.deleting { cancel-button.focus(); }
+            else { name-edit.focus(); }
+        }
     }
     TouchArea { }
 
@@ -39,27 +53,32 @@ export component PlaylistDialog inherits Rectangle {
                 padding: 18px;
                 spacing: 9px;
                 Text {
-                    text: "New playlist";
+                    text: root.deleting ? "Delete playlist"
+                        : root.action == PlaylistAction.rename ? "Rename playlist" : "New playlist";
                     color: Palette.ink;
                     font-size: 18px;
                     font-weight: 600;
                 }
 
-                Text {
-                    text: "Add \"" + root.file-name + "\" to a new playlist.";
+                if root.action != PlaylistAction.rename: Text {
+                    text: root.deleting
+                        ? "Remove \"" + root.target-name + "\" from your playlists?"
+                        : "Add \"" + root.target-name + "\" to a new playlist.";
                     color: Palette.muted;
                     font-size: 12px;
+                    max-height: 48px;
+                    wrap: word-wrap;
+                    overflow: elide;
                 }
 
                 name-edit := Entry {
-                    enabled: !root.loading;
+                    visible: !root.deleting;
+                    enabled: !root.loading && !root.deleting;
                     label: "Playlist name";
                     placeholder-text: "Playlist name";
                     text <=> root.playlist-name;
-                    accepted => {
-                        if !root.loading && !root.playlist-name.is-empty {
-                            root.create-requested(root.playlist-name);
-                        }
+                    accepted(name) => {
+                        if root.can-confirm { root.confirmed(name); }
                     }
                 }
 
@@ -77,17 +96,18 @@ export component PlaylistDialog inherits Rectangle {
                         horizontal-stretch: 1;
                     }
 
-                    ToolButton {
+                    cancel-button := ToolButton {
                         enabled: !root.loading;
                         label: "Cancel";
                         clicked => { root.dismissed(); }
                     }
 
                     ToolButton {
-                        enabled: !root.loading && !root.playlist-name.is-empty;
-                        label: "Create";
+                        enabled: root.can-confirm;
+                        label: root.deleting ? "Delete"
+                            : root.action == PlaylistAction.rename ? "Rename" : "Create";
                         prominent: true;
-                        clicked => { root.create-requested(root.playlist-name); }
+                        clicked => { root.confirmed(root.playlist-name); }
                     }
                 }
             }

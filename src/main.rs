@@ -42,7 +42,7 @@ struct App {
     duration: f64,
     random: u64,
     folder_query: String,
-    pending_add: Option<PathBuf>,
+    pending_playlist_edit: Option<(PlaylistAction, PathBuf)>,
 }
 
 fn clock(seconds: f64) -> String {
@@ -318,19 +318,15 @@ impl App {
         }
     }
 
-    fn track_at(&self, index: i32) -> Option<PathBuf> {
-        if index < 0 {
-            return None;
-        }
-        self.visible
-            .get(index as usize)
-            .map(|&i| self.tracks[i].path.clone())
+    fn track_at(&self, index: i32) -> Option<&library::Track> {
+        self.visible.get(index as usize).map(|&i| &self.tracks[i])
     }
 
     fn add_to_playlist(&mut self, ui: &AppWindow, index: i32, playlist_path: &str) {
         let Some(track) = self.track_at(index) else {
             return;
         };
+        let track = track.path.clone();
         self.edit_playlist(ui, Path::new(playlist_path), |saved| {
             if saved.files.contains(&track) {
                 return Err(format!("Already in {}", saved.name));
@@ -391,42 +387,63 @@ impl App {
         }
     }
 
-    fn request_new_playlist(&mut self, ui: &AppWindow, index: i32) {
-        let Some(track) = self.track_at(index) else {
+    fn request_playlist_edit(&mut self, ui: &AppWindow, action: PlaylistAction, index: i32) {
+        if ui.get_loading() {
+            return;
+        }
+        let target = match action {
+            PlaylistAction::Create => self.track_at(index).map(|track| (&track.path, &track.name)),
+            PlaylistAction::Rename | PlaylistAction::Delete => self
+                .folders
+                .get(index as usize)
+                .and_then(|folder| match &folder.location {
+                    Location::Playlist(path) => Some((path, &folder.name)),
+                    _ => None,
+                }),
+        };
+        let Some((path, target_name)) = target else {
             return;
         };
-        let file_name = track
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        self.pending_add = Some(track);
-        ui.invoke_show_new_playlist_dialog(file_name.into());
+        let target_name = target_name.clone();
+        self.pending_playlist_edit = Some((action, path.clone()));
+        ui.invoke_show_playlist_dialog(action, target_name);
     }
 
-    fn create_playlist(&mut self, ui: &AppWindow, name: &str) {
-        let Some(track) = self.pending_add.clone() else {
+    fn confirm_playlist_edit(&mut self, ui: &AppWindow, name: &str) {
+        let Some((action, path)) = &self.pending_playlist_edit else {
             return;
         };
         let Some(directory) = settings::config_directory() else {
             ui.set_playlist_error("Configuration directory is unavailable".into());
             return;
         };
-        match playlist::save(
-            &directory.join("playlists"),
-            None,
-            playlist::Playlist {
-                name: name.to_string(),
-                files: vec![track],
-            },
-        ) {
-            Ok(_) => {
-                self.pending_add = None;
-                ui.set_playlist_dialog_visible(false);
-                self.request(ui, Action::ReloadPlaylists);
-            }
-            Err(error) => ui.set_playlist_error(format!("Cannot create playlist: {error}").into()),
+        let directory = directory.join("playlists");
+        let viewing_target =
+            matches!(&self.location, Location::Playlist(current) if current == path);
+        let result = match action {
+            PlaylistAction::Create => playlist::save(
+                &directory,
+                None,
+                playlist::Playlist {
+                    name: name.to_owned(),
+                    files: vec![path.clone()],
+                },
+            ),
+            PlaylistAction::Rename => playlist::rename(&directory, path, name),
+            PlaylistAction::Delete => playlist::delete(&directory, path),
+        };
+        if let Err(error) = result {
+            ui.set_playlist_error(error.to_string().into());
+            return;
         }
+        let next = match action {
+            PlaylistAction::Rename if viewing_target => Action::Refresh,
+            PlaylistAction::Delete if viewing_target => Action::Navigate(Location::Playlists),
+            _ => Action::ReloadPlaylists,
+        };
+        self.pending_playlist_edit = None;
+        ui.set_playlist_dialog_visible(false);
+        self.request(ui, next);
     }
 
     fn start_selection(&mut self, ui: &AppWindow, index: i32) {
@@ -871,7 +888,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .as_nanos() as u64
             | 1,
         folder_query: String::new(),
-        pending_add: None,
+        pending_playlist_edit: None,
     }));
     macro_rules! bind {
         ($method:ident, |$state:ident, $window:ident $(, $arg:ident)*| $body:block) => {{
@@ -929,17 +946,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.request(&window, Action::Toggle(location));
         }
     });
-    bind!(on_create_playlist, |state, window, name| {
-        state.create_playlist(&window, name.as_str());
+    bind!(
+        on_playlist_edit_requested,
+        |state, window, action, index| {
+            state.request_playlist_edit(&window, action, index);
+        }
+    );
+    bind!(on_playlist_edit_confirmed, |state, window, name| {
+        state.confirm_playlist_edit(&window, name.as_str());
+    });
+    bind!(on_playlist_edit_canceled, |state, window| {
+        state.pending_playlist_edit = None;
+        window.set_playlist_dialog_visible(false);
     });
     bind!(on_add_to_playlist, |state, window, index, path| {
         state.add_to_playlist(&window, index, path.as_str());
     });
     bind!(on_remove_from_playlist, |state, window, index| {
         state.remove_from_playlist(&window, index);
-    });
-    bind!(on_add_to_new_playlist, |state, window, index| {
-        state.request_new_playlist(&window, index);
     });
     bind!(on_track_activated, |state, window, index| {
         state.start_selection(&window, index);

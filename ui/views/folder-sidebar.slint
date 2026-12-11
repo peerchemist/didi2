@@ -1,14 +1,16 @@
 import { ListView } from "std-widgets.slint";
 import { Palette } from "../theme.slint";
 import { Icon } from "../widgets/icon.slint";
-import { FolderRow } from "../models.slint";
+import { FolderRow, PlaylistAction } from "../models.slint";
 
 export component FolderSidebar inherits Rectangle {
     in property <[FolderRow]> folders;
+    in property <bool> loading: false;
     in-out property <int> cursor: -1;
     callback folder-type(string) -> int;
     callback folder-selected(int);
     callback folder-toggled(int);
+    callback playlist-edit-requested(PlaylistAction, int);
 
     background: Palette.sidebar;
     forward-focus: folder-keys;
@@ -89,6 +91,16 @@ export component FolderSidebar inherits Rectangle {
                     x: folder.depth * 14px;
                     width: 23px;
                     clicked => { root.folder-type("clear"); root.cursor = index; folder-keys.focus(); root.folder-toggled(index); }
+                }
+
+                if !folder.expandable: ContextMenuArea {
+                    enabled: !root.loading;
+                    Menu {
+                        for action in [PlaylistAction.rename, PlaylistAction.delete]: MenuItem {
+                            title: action == PlaylistAction.rename ? "Rename…" : "Delete…";
+                            activated => { root.playlist-edit-requested(action, index); }
+                        }
+                    }
                 }
             }
         }

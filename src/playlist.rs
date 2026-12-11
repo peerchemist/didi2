@@ -45,6 +45,30 @@ pub fn read(path: &Path) -> io::Result<Playlist> {
     Ok(playlist)
 }
 
+fn validate_path(directory: &Path, path: &Path) -> io::Result<()> {
+    if path.parent() != Some(directory) {
+        return Err(io::Error::other(
+            "Playlist is outside the playlists directory",
+        ));
+    }
+    Ok(())
+}
+
+pub fn rename(directory: &Path, path: &Path, name: &str) -> io::Result<()> {
+    validate_path(directory, path)?;
+    let mut playlist = read(path)?;
+    playlist.name = name.to_owned();
+    save(directory, Some(path), playlist)
+}
+
+pub fn delete(directory: &Path, path: &Path) -> io::Result<()> {
+    validate_path(directory, path)?;
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
 pub fn list(directory: &Path) -> io::Result<Vec<Saved>> {
     fs::create_dir_all(directory)?;
     let mut playlists = Vec::new();
@@ -78,20 +102,12 @@ pub fn list(directory: &Path) -> io::Result<Vec<Saved>> {
     Ok(playlists)
 }
 
-pub fn save(
-    directory: &Path,
-    existing: Option<&Path>,
-    mut playlist: Playlist,
-) -> io::Result<PathBuf> {
+pub fn save(directory: &Path, existing: Option<&Path>, mut playlist: Playlist) -> io::Result<()> {
     playlist.name = playlist.name.trim().to_owned();
     playlist.validate()?;
     fs::create_dir_all(directory)?;
     let path = if let Some(path) = existing {
-        if path.parent() != Some(directory) {
-            return Err(io::Error::other(
-                "Playlist is outside the playlists directory",
-            ));
-        }
+        validate_path(directory, path)?;
         path.to_path_buf()
     } else {
         // Keep filenames portable; the JSON retains the full display name.
@@ -122,6 +138,5 @@ pub fn save(
         }
     };
     let bytes = serde_json::to_vec_pretty(&playlist)?;
-    crate::settings::replace_file(&path, &bytes)?;
-    Ok(path)
+    crate::settings::replace_file(&path, &bytes)
 }
