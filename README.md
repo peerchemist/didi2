@@ -50,7 +50,7 @@ open /Applications/Didi2.app
 
 This builds an optimized release for your Mac, bundles the executable and [original Didi icon](https://codeberg.org/alchemydoo/didi/src/branch/master/didi.svg), ad-hoc signs the app, and replaces the existing app in `/Applications`. Quit Didi2 before reinstalling and use an account that can write to `/Applications`. To install elsewhere, use e.g. `INSTALL_DIR=~/Applications ./scripts/macos.sh install`.
 
-Use `./scripts/macos.sh build` to create only `dist/Didi2.app`, or `./scripts/macos.sh dmg` to create a DMG with the app and an Applications shortcut. Add `--universal` to either command to build for both Intel and Apple Silicon; otherwise only your Rust toolchain's native architecture is built. GitHub Actions uses the same script for its universal DMG. Local builds require no Apple developer account or notarization credentials.
+Use `./scripts/macos.sh build` to create only `dist/Didi2.app`, or `./scripts/macos.sh dmg` to create a DMG with the app and an Applications shortcut. Add `--universal` to either command to build for both Intel and Apple Silicon; otherwise only your Rust toolchain's native architecture is built. Local builds require no Apple developer account or notarization credentials.
 
 ## Controls
 

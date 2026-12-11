@@ -1,5 +1,5 @@
 ---
-name: Desktop builds
+name: Linux CI
 'on':
   push:
     branches:
@@ -11,17 +11,10 @@ name: Desktop builds
 permissions:
   contents: read
 jobs:
-  windows:
-    uses: "./.github/workflows/build-windows.yml"
   linux:
     uses: "./.github/workflows/build-linux.yml"
-  macos:
-    uses: "./.github/workflows/build-macos.yml"
   release:
-    needs:
-    - windows
-    - linux
-    - macos
+    needs: linux
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
