@@ -56,7 +56,9 @@ Space toggles playback, Esc stops, Enter plays the selection, left/right seeks, 
 
 The virtual **Playlists** folder stays at the top of the folder tree. Select a playlist to browse and play its files using the same list and controls as a directory. Playlist order is preserved unless you sort a column; shuffle returns to that order when switched off.
 
-The **Save playlist** toolbar button saves the visible files, in their current order, under a name you choose. When viewing a playlist, saving with the same name updates it; a different name saves a copy. Playlists are JSON files in `didi2/playlists/`, beside `session.json` in the platform configuration directory. You can also create or edit them directly, then press Ctrl+R to refresh:
+Right-click a track to add it to an existing or new playlist. In a playlist, right-click a track and choose **Remove from playlist** to remove it. Playlist edits save immediately.
+
+Playlists are JSON files in `didi2/playlists/`, beside `session.json` in the platform configuration directory. You can also create or edit them directly, then press Ctrl+R to refresh.
 
 ```json
 {

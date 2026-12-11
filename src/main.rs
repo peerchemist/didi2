@@ -273,11 +273,11 @@ impl App {
             }
         };
         ui.set_directory(address.into());
-        ui.set_playlist_default_name(listing.name.into());
-        ui.set_editing_playlist(self.settings.playlist.is_some());
+        ui.set_current_playlist_name(listing.name.into());
+        ui.set_viewing_playlist(self.settings.playlist.is_some());
         ui.set_show_modified(matches!(&self.location, Location::Directory(_)));
         ui.set_empty_message(match &self.location {
-            Location::Playlists => "Select a playlist on the left.\nUse Save playlist to save the current file list.",
+            Location::Playlists => "Select a playlist on the left.\nTo create one, right-click a track in a music folder.",
             Location::Playlist(_) => "This playlist has no files in this view.",
             _ => "No audio files in this view.\nChoose a music folder on the left,\nor enter its path above.",
         }.into());
@@ -318,41 +318,6 @@ impl App {
         }
     }
 
-    fn save_playlist(&mut self, ui: &AppWindow, name: &str) {
-        if ui.get_loading() {
-            return;
-        }
-        let Some(directory) = settings::config_directory() else {
-            ui.set_playlist_error("Configuration directory is unavailable".into());
-            return;
-        };
-        let existing = match &self.location {
-            Location::Playlist(path) if name.trim() == ui.get_playlist_default_name().as_str() => {
-                Some(path.as_path())
-            }
-            _ => None,
-        };
-        let files = self
-            .visible
-            .iter()
-            .map(|&index| self.tracks[index].path.clone())
-            .collect();
-        match playlist::save(
-            &directory.join("playlists"),
-            existing,
-            playlist::Playlist {
-                name: name.to_string(),
-                files,
-            },
-        ) {
-            Ok(path) => {
-                ui.set_playlist_dialog_visible(false);
-                self.request(ui, Action::Navigate(Location::Playlist(path)));
-            }
-            Err(error) => ui.set_playlist_error(format!("Cannot save playlist: {error}").into()),
-        }
-    }
-
     fn track_at(&self, index: i32) -> Option<PathBuf> {
         if index < 0 {
             return None;
@@ -366,33 +331,63 @@ impl App {
         let Some(track) = self.track_at(index) else {
             return;
         };
+        self.edit_playlist(ui, Path::new(playlist_path), |saved| {
+            if saved.files.contains(&track) {
+                return Err(format!("Already in {}", saved.name));
+            }
+            saved.files.push(track);
+            Ok(format!("Added to {}", saved.name))
+        });
+    }
+
+    fn remove_from_playlist(&mut self, ui: &AppWindow, index: i32) {
+        let Location::Playlist(path) = &self.location else {
+            return;
+        };
+        let Some(&file_index) = self.visible.get(index as usize) else {
+            return;
+        };
+        let path = path.clone();
+        let track = self.tracks[file_index].path.clone();
+        self.edit_playlist(ui, &path, |saved| {
+            if saved.files.get(file_index) != Some(&track) {
+                return Err("Playlist changed on disk. Refresh and try again.".into());
+            }
+            saved.files.remove(file_index);
+            Ok(format!("Removed from {}", saved.name))
+        });
+    }
+
+    fn edit_playlist(
+        &mut self,
+        ui: &AppWindow,
+        path: &Path,
+        edit: impl FnOnce(&mut playlist::Playlist) -> Result<String, String>,
+    ) {
         let Some(directory) = settings::config_directory() else {
             ui.set_status("Configuration directory is unavailable".into());
             return;
         };
-        let directory = directory.join("playlists");
-        let path = PathBuf::from(playlist_path);
-        match playlist::read(&path) {
-            Ok(mut saved) => {
-                if saved.files.contains(&track) {
-                    ui.set_status(format!("Already in {}", saved.name).into());
-                    return;
-                }
-                saved.files.push(track);
-                let name = saved.name.clone();
-                match playlist::save(&directory, Some(&path), saved) {
-                    Ok(_) => {
-                        ui.set_status(format!("Added to {name}").into());
-                        if self.location == Location::Playlist(path) {
-                            self.request(ui, Action::Refresh);
-                        }
-                    }
-                    Err(error) => {
-                        ui.set_status(format!("Cannot update playlist: {error}").into())
-                    }
-                }
+        let mut saved = match playlist::read(path) {
+            Ok(saved) => saved,
+            Err(error) => {
+                ui.set_status(format!("Cannot read playlist: {error}").into());
+                return;
             }
-            Err(error) => ui.set_status(format!("Cannot read playlist: {error}").into()),
+        };
+        let status = match edit(&mut saved) {
+            Ok(status) => status,
+            Err(status) => {
+                ui.set_status(status.into());
+                return;
+            }
+        };
+        match playlist::save(&directory.join("playlists"), Some(path), saved) {
+            Ok(_) if matches!(&self.location, Location::Playlist(current) if current == path) => {
+                self.request(ui, Action::Refresh);
+            }
+            Ok(_) => ui.set_status(status.into()),
+            Err(error) => ui.set_status(format!("Cannot update playlist: {error}").into()),
         }
     }
 
@@ -406,11 +401,11 @@ impl App {
             .to_string_lossy()
             .into_owned();
         self.pending_add = Some(track);
-        ui.invoke_show_add_playlist_dialog(file_name.into());
+        ui.invoke_show_new_playlist_dialog(file_name.into());
     }
 
     fn create_playlist(&mut self, ui: &AppWindow, name: &str) {
-        let Some(track) = self.pending_add.take() else {
+        let Some(track) = self.pending_add.clone() else {
             return;
         };
         let Some(directory) = settings::config_directory() else {
@@ -426,10 +421,11 @@ impl App {
             },
         ) {
             Ok(_) => {
+                self.pending_add = None;
                 ui.set_playlist_dialog_visible(false);
                 self.request(ui, Action::ReloadPlaylists);
             }
-            Err(error) => ui.set_playlist_error(format!("Cannot save playlist: {error}").into()),
+            Err(error) => ui.set_playlist_error(format!("Cannot create playlist: {error}").into()),
         }
     }
 
@@ -896,7 +892,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let location = if value == "Playlists" {
             Location::Playlists
         } else if matches!(&state.location, Location::Playlist(_))
-            && value == format!("Playlists / {}", window.get_playlist_default_name())
+            && value == format!("Playlists / {}", window.get_current_playlist_name())
         {
             state.location.clone()
         } else {
@@ -933,14 +929,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             state.request(&window, Action::Toggle(location));
         }
     });
-    bind!(on_save_playlist, |state, window, name| {
-        state.save_playlist(&window, name.as_str());
-    });
     bind!(on_create_playlist, |state, window, name| {
         state.create_playlist(&window, name.as_str());
     });
     bind!(on_add_to_playlist, |state, window, index, path| {
         state.add_to_playlist(&window, index, path.as_str());
+    });
+    bind!(on_remove_from_playlist, |state, window, index| {
+        state.remove_from_playlist(&window, index);
     });
     bind!(on_add_to_new_playlist, |state, window, index| {
         state.request_new_playlist(&window, index);

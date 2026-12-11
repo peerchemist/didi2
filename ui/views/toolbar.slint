@@ -4,12 +4,10 @@ import { ToolButton, Separator } from "../widgets/tool-button.slint";
 export component Toolbar inherits Rectangle {
     in property <bool> modal-open: false;
     in property <bool> playing: false;
-    in property <bool> loading: false;
     in property <bool> shuffle: false;
     in property <bool> repeat: false;
     in property <bool> about-visible: false;
     callback transport(string);
-    callback save-playlist-requested;
     callback theme-changed;
     callback about-requested;
 
@@ -93,13 +91,6 @@ export component Toolbar inherits Rectangle {
             icon: "refresh";
             label: "Refresh · Ctrl+R";
             clicked => { root.transport("refresh"); }
-        }
-
-        ToolButton {
-            enabled: !root.loading && !root.modal-open;
-            icon: "save";
-            label: "Save playlist";
-            clicked => { root.save-playlist-requested(); }
         }
 
         Separator { }

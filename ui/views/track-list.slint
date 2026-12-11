@@ -5,6 +5,7 @@ import { TrackRow, PlaylistEntry } from "../models.slint";
 export component TrackList inherits Rectangle {
     in property <[TrackRow]> tracks;
     in property <[PlaylistEntry]> playlists;
+    in property <bool> viewing-playlist: false;
     in-out property <int> selected: -1;
     in property <bool> show-modified: true;
     in property <bool> loading: false;
@@ -13,6 +14,7 @@ export component TrackList inherits Rectangle {
     callback sort-by(string);
     callback focus-requested;
     callback add-to-playlist(int, string);
+    callback remove-from-playlist(int);
     callback add-to-new-playlist(int);
 
     background: Palette.paper;
@@ -167,6 +169,7 @@ export component TrackList inherits Rectangle {
                 }
 
                 ContextMenuArea {
+                    enabled: !root.loading;
                     Menu {
                         if root.playlists.length > 0: Menu {
                             title: "Add to playlist";
@@ -183,6 +186,11 @@ export component TrackList inherits Rectangle {
                         if root.playlists.length == 0: MenuItem {
                             title: "Add to a new playlist…";
                             activated => { root.add-to-new-playlist(index); }
+                        }
+                        if root.viewing-playlist: MenuSeparator {}
+                        if root.viewing-playlist: MenuItem {
+                            title: "Remove from playlist";
+                            activated => { root.remove-from-playlist(index); }
                         }
                     }
                 }

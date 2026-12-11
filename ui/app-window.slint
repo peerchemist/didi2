@@ -44,11 +44,10 @@ export component AppWindow inherits Window {
     in property <bool> repeat: false;
     in property <bool> loading: false;
     in property <string> empty-message: "No audio files in this view.";
-    in property <string> playlist-default-name;
-    in property <bool> editing-playlist: false;
+    in property <string> current-playlist-name;
+    in property <bool> viewing-playlist: false;
     in property <bool> show-modified: true;
     in-out property <bool> playlist-dialog-visible: false;
-    in-out property <bool> playlist-dialog-add-mode: false;
     in-out property <string> playlist-dialog-file: "";
     in-out property <string> playlist-name;
     in-out property <string> playlist-error;
@@ -64,9 +63,9 @@ export component AppWindow inherits Window {
     callback folder-type(string) -> int;
     callback folder-selected(int);
     callback folder-toggled(int);
-    callback save-playlist(string);
     callback create-playlist(string);
     callback add-to-playlist(int, string);
+    callback remove-from-playlist(int);
     callback add-to-new-playlist(int);
     callback track-activated(int);
     callback filter-changed(string);
@@ -78,16 +77,7 @@ export component AppWindow inherits Window {
     changed playlist-dialog-visible => {
         if !playlist-dialog-visible { keys.focus(); }
     }
-    public function show-playlist-dialog() {
-        playlist-dialog-add-mode = false;
-        playlist-dialog-file = "";
-        playlist-name = playlist-default-name;
-        playlist-error = "";
-        about-visible = false;
-        playlist-dialog-visible = true;
-    }
-    public function show-add-playlist-dialog(file-name: string) {
-        playlist-dialog-add-mode = true;
+    public function show-new-playlist-dialog(file-name: string) {
         playlist-dialog-file = file-name;
         playlist-name = "";
         playlist-error = "";
@@ -109,12 +99,10 @@ export component AppWindow inherits Window {
         Toolbar {
             modal-open: root.modal-open;
             playing: root.playing;
-            loading: root.loading;
             shuffle: root.shuffle;
             repeat: root.repeat;
             about-visible: root.about-visible;
             transport(command) => { root.transport(command); }
-            save-playlist-requested => { root.show-playlist-dialog(); }
             theme-changed => { root.theme-changed(); }
             about-requested => { root.about-visible = true; }
         }
@@ -209,6 +197,7 @@ export component AppWindow inherits Window {
             TrackList {
                 tracks: root.tracks;
                 playlists: root.playlists;
+                viewing-playlist: root.viewing-playlist;
                 selected <=> root.selected;
                 show-modified: root.show-modified;
                 loading: root.loading;
@@ -217,6 +206,7 @@ export component AppWindow inherits Window {
                 sort-by(column) => { root.sort-by(column); }
                 focus-requested => { keys.focus(); }
                 add-to-playlist(index, path) => { root.add-to-playlist(index, path); }
+                remove-from-playlist(index) => { root.remove-from-playlist(index); }
                 add-to-new-playlist(index) => { root.add-to-new-playlist(index); }
             }
         }
@@ -277,14 +267,10 @@ export component AppWindow inherits Window {
 
     PlaylistDialog {
         visible: root.playlist-dialog-visible;
-        track-count: root.tracks.length;
         loading: root.loading;
-        editing-playlist: root.editing-playlist;
-        add-mode: root.playlist-dialog-add-mode;
         file-name: root.playlist-dialog-file;
         playlist-name <=> root.playlist-name;
         playlist-error: root.playlist-error;
-        save-requested(name) => { root.save-playlist(name); }
         create-requested(name) => { root.create-playlist(name); }
         dismissed => { root.playlist-dialog-visible = false; }
     }
