@@ -1,5 +1,5 @@
 use crate::playlist;
-use ::notify::{EventKind, RecursiveMode, RecommendedWatcher, Watcher};
+use ::notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use slint::SharedString;
 use std::{
     cmp::Ordering,
@@ -285,7 +285,10 @@ impl Browser {
         self.location = Location::Directory(path.clone());
         // Refresh this directory's subfolder list in the sidebar without
         // collapsing branches the user expanded.
-        if let Some(index) = self.folders.iter().position(|f| f.location == self.location)
+        if let Some(index) = self
+            .folders
+            .iter()
+            .position(|f| f.location == self.location)
             && self.folders[index].expanded
         {
             let depth = self.folders[index].depth;
@@ -406,16 +409,15 @@ pub fn worker(
             // Kernel-backed change notification for the directory on screen:
             // inotify on Linux, kqueue/FSEvents on macOS, ReadDirectoryChangesW on Windows.
             let (fs_tx, fs_rx) = mpsc::channel::<()>();
-            let mut watcher = ::notify::recommended_watcher(
-                move |event: ::notify::Result<::notify::Event>| {
+            let mut watcher =
+                ::notify::recommended_watcher(move |event: ::notify::Result<::notify::Event>| {
                     if let Ok(event) = event
                         && !matches!(event.kind, EventKind::Access(_))
                     {
                         let _ = fs_tx.send(());
                     }
-                },
-            )
-            .ok();
+                })
+                .ok();
             let mut watched: Option<PathBuf> = None;
             let mut generation = 0;
             let mut changed_at: Option<Instant> = None;
