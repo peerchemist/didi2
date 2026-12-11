@@ -3,6 +3,7 @@ name = "didi2"
 version = "0.6.0"
 edition = "2024"
 description = "A compact, directory-first music player inspired by 1by1"
+license = "MIT"
 build = "build.rs"
 
 [dependencies]

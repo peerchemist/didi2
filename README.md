@@ -125,3 +125,9 @@ cargo run --release -- --style=classic ~/Music
 ```
 
 Styles adapt the palette, sidebar, row spacing, selection shapes, toolbar buttons, sliders and now-playing panel. They retain the compact directory-player layout and software renderer. Adwaita/Breeze appearances use their standard palettes; custom GTK or Plasma theme files are not imported.
+
+## License
+
+Didi2 is available under the [MIT License](LICENSE).
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev/)
